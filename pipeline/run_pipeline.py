@@ -24,6 +24,7 @@ from fit_people import fit_all
 from rig import Rig, JOINTS
 import package as pkg
 import quality
+import real_people
 import gpu_lease
 from profiling import stage, profile_clip
 
@@ -272,6 +273,8 @@ def run_clip(video, c, args):
         people = coco_people(spose, None)
         people = {pid: (list(fs), K) for pid, (fs, K) in people.items()}
         people = quality.drop_junk(people, c, fps, log)        # short + unclear tracks: not a person worth fitting
+        people = real_people.drop(people, os.path.dirname(pose_p), bundle, s0, s1, c, log,   # statues, pictures, mirrors, blobs
+                                  {p["id"]: p.get("sam3_id", p["id"]) for p in pose["people"]})
         cam = Camera(W, Hp, c["lens_mm"])
         camj, u, hc, ginfo = estimate_shot(sf, spose, people, cam, y0, Hp, c)   # dense tracking + depth / horizon / people ground
         log("    camera %.1fs  %s" % (time.time() - tp0, camj.get("steady", "")))

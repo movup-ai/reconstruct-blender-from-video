@@ -55,6 +55,10 @@ Exit code 0 = done (or skipped: the zip exists and `--force` was not given), 1 =
    wall, ceiling, sky, person... Cached in `Work_auto\<clip>\objects\objects_found.npz`.
 5. **Per shot**:
    - tracks that are short and unclear are left out (`quality.drop_junk`; SAM 3 tracks are kept);
+   - tracks that are not real people are left out, from Mask2Former's names under and round each SAM 3 mask
+     (`real_people.py`): a statue, picture, screen or mirror image, someone inside a picture / screen / mirror, or a
+     blob Mask2Former does not call a person at all (a shadow, a bit of wall). `report.json` "left_out" says why;
+     `"real_people_filter": false` keeps every track;
    - camera: dense flow tracking with Depth Anything V2 Small depth cues, steadying, level roll, and the per-frame
      zoom, folded with the measured lens (`camera_estimate.py`);
    - metric scene: MoGe depth of 3 views (`metric_observe.py`, cached in `Work_auto\<clip>\metric_observation*.npz`)
@@ -62,6 +66,10 @@ Exit code 0 = done (or skipped: the zip exists and `--force` was not given), 1 =
      camera height;
    - SAM 3D Body recovers metric bodies; their visible surfaces calibrate the depth scale (`sam3d_body.py`);
    - the characters (the client's sample mesh) are fitted to the joints with the body priors (`fit_people.py`);
+     where SAM 3D Body's legs sit (thighs well off the torso line, knees bent, for 0.4 s or more) the character sits,
+     its legs at SAM 3D Body's angles and its hips at SAM 3D Body's hip height (`fit_people.seated_ranges`;
+     `"auto_seat": false` switches it off); its knees then bend (thighs lowered if needed) until the feet reach the
+     floor (`fit_people.feet_to_floor`), unless the seat is out of the legs' reach or the person sits on an animal;
    - half-body shots (nobody's feet in the picture) move the floor under the people when SAM 3D Body could not
      calibrate the scale (`quality.floor_shift`).
 6. **Floor**: one flat grey ground disc under the people (`scene_depth.flat_set`).

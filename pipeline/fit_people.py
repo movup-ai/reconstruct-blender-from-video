@@ -357,12 +357,10 @@ def fit_track(world, y0, fs, K, height, step=2, style="sample", hint=None, lift=
     if riding:
         legs = "seated"
     elif legs == "auto":                                  # cut off by the frame: knees and ankles missing in most frames
-        Kc = np.asarray(K, float)
-        up = (Kc[:, [5, 6], 2] > 0.3).any(1)
-        low = (Kc[:, 13:17, 2] > 0.3).sum(1) >= 2
-        if up.sum() >= 4 and (up & ~low).sum() > 0.6 * up.sum():
-            legs = "hidden"                               # standing legs by default (hint legs "seated" for sitting)
-            log("      legs not in the picture in %d%% of the frames: standing legs assumed" % (100 * (up & ~low).sum() / up.sum()))
+        cut = legs_cut_off(K)
+        if cut:
+            legs = "hidden"                               # standing legs by default (sitting: seated_ranges)
+            log("      legs not in the picture in %d%% of the frames: standing legs assumed" % (100 * cut))
     rig = Rig(height, style)
     lo, hi = bounds(rig)
     fs = list(fs); K = np.asarray(K, float).copy(); K[:, :, 1] -= y0
@@ -891,6 +889,121 @@ def cached_fit_track(world, y0, fs, K, height, c, style, hint, lift, p3):
     return rig, Q, err
 
 
+def legs_cut_off(K):
+    """share of the frames whose legs are out of the picture (knees and ankles missing), when that is most of them;
+    else None"""
+    Kc = np.asarray(K, float)
+    up = (Kc[:, [5, 6], 2] > 0.3).any(1)
+    low = (Kc[:, 13:17, 2] > 0.3).sum(1) >= 2
+    if up.sum() >= 4 and (up & ~low).sum() > 0.6 * up.sum():
+        return float((up & ~low).sum() / up.sum())
+    return None
+
+
+SEAT_THIGH, SEAT_KNEE = 50.0, 40.0      # deg: thigh off the torso line, knee bend; standing ~10 / ~25, sitting ~70 / ~80
+
+
+def seated_ranges(frames, joints, fps=30.0, min_seconds=0.4, down=None):
+    """SAM 3D Body's legs say sitting: [[first, last, thigh deg, knee deg], ...] frame ranges.
+      frames: the frames SAM 3D Body looked at; joints (n, >=17, 3) COCO-ordered 3D joints there; down (n, 3): the
+      floor's down direction in the same axes (None: the torso line, for an upright torso).
+    A frame is seated when BOTH thighs are well off straight down (towards level) and the knees bent: a kick or a
+    stride lifts one thigh, a forward lean tilts the torso, neither is a seat.  Median of 5 looks, so one odd look
+    neither starts nor breaks a range; ranges shorter than min_seconds are dropped."""
+    X = np.asarray(joints, float); fr = np.asarray(frames, int)
+    if len(fr) < 3:
+        return []
+    def ang(u, v):
+        return np.degrees(np.arccos(np.clip((u * v).sum(-1) / (np.linalg.norm(u, axis=-1) * np.linalg.norm(v, axis=-1) + 1e-9), -1, 1)))
+    down = X[:, [11, 12]].mean(1) - X[:, [5, 6]].mean(1) if down is None else np.asarray(down, float)
+    th = np.stack([ang(X[:, 13] - X[:, 11], down), ang(X[:, 14] - X[:, 12], down)], 1).min(1)
+    kn = np.stack([ang(X[:, 13] - X[:, 11], X[:, 15] - X[:, 13]), ang(X[:, 14] - X[:, 12], X[:, 16] - X[:, 14])], 1).mean(1)
+    pad = lambda a: np.pad(a, 2, mode="edge")
+    med = lambda a: np.median(np.lib.stride_tricks.sliding_window_view(pad(a), 5), 1)
+    th_m, kn_m = med(th), med(kn)
+    seat = (th_m > SEAT_THIGH) & (kn_m > SEAT_KNEE)
+    out, i = [], 0
+    while i < len(fr):
+        if not seat[i]:
+            i += 1; continue
+        j = i
+        while j + 1 < len(fr) and seat[j + 1]:
+            j += 1
+        if (fr[j] - fr[i] + 1) / float(fps or 30.0) >= min_seconds:
+            out.append([int(fr[i]), int(fr[j]), float(np.median(th_m[i:j + 1])), float(np.median(kn_m[i:j + 1]))])
+        i = j + 1
+    return out
+
+
+def seat_hint(hint, ranges, hip_z, fs, K, fit_frames):
+    """hint legs / leg_pose / seat_height for the seated ranges (seated_ranges); outside them the legs are what they
+    would have been: hidden when cut off by the frame, else the picture decides.
+      hip_z: [[frame, metres above the floor], ...] of SAM 3D Body's hips (None: a chair's 0.55 m).  The seat is
+      SAM 3D Body's hip height, as its hip position also steers the fit: a lower seat would pull against it (a rider
+      on a horse comes out much worse)."""
+    if not ranges:
+        return hint
+    first, last = min(fit_frames), max(fit_frames)
+    rest = "hidden" if legs_cut_off(K) else "standing"
+    legs, pose, seat, at = [], [], [], first
+    for a, b, th, kn in ranges:
+        a, b = max(a, first), min(b, last)
+        if b < a:
+            continue
+        if a > at and rest == "hidden":
+            legs.append([at, a - 1, "hidden"])
+        legs.append([a, b, "seated"])
+        pose.append([a, b, {"hip": round(min(th, 100.0), 1), "knee": -round(min(kn, 120.0), 1)}])
+        z = [v for f, v in (hip_z or []) if a <= f <= b]
+        seat.append([a, b, round(float(np.clip(np.median(z), 0.35, 1.7)), 3) if z else 0.55])
+        at = b + 1
+    if not legs:
+        return hint
+    if at <= last and rest == "hidden":
+        legs.append([at, last, "hidden"])
+    return dict(hint, legs=legs, leg_pose=pose, seat_height=seat)
+
+
+def feet_to_floor(keys, height, frames, style="sample", tol=0.02):
+    """Seated frames: the hips stay where the fit put them (SAM 3D Body's hip position steers it), the legs reach
+    down to the floor instead: per leg, the knee bend (and, when a bent knee is not enough, the thigh lowered towards
+    straight down, 5 deg at a time) that puts the ankle at floor height, the smallest change from the fitted angles.
+    Feet already on (or under) the floor are left as they are.  Changes keys["rot"] in place; returns how many legs
+    it moved."""
+    from rig import Rxyz
+    rig = Rig(height, style)
+    L = {n: np.asarray(o, float) for n, _, o in rig.J}
+    kx = np.arange(-150.0, 0.5, 1.0)                          # knee bends to try
+    Rk = np.stack([Rxyz((a, 0.0, 0.0)) for a in kx])
+    moved = 0
+    for f in frames:
+        if not (0 <= f < len(keys["pelvis_z"])):
+            continue
+        r = keys["root"][f]; rot = {j: keys["rot"][j][f] for j in JOINTS}
+        W = rig.fk(r[:3], r[3], rot, keys["pelvis_z"][f])
+        target = r[2] + rig.sole                               # ankle height of a foot on the floor
+        for sd in "LR":
+            h, k = "hip_" + sd, "knee_" + sd
+            if W["ankle_" + sd][1][2] - target <= tol:
+                continue
+            Rp = W[h][0] @ Rxyz(rot[h]).T                       # the hip's parent (the pelvis) in the world
+            hx0, hy, hz = rot[h]; k0 = rot[k]
+            Rky = Rxyz((0.0, k0[1], k0[2]))
+            step = -5.0 if hx0 > 0 else 5.0
+            for hx in [hx0] + list(np.arange(hx0 + step, 0.0, step)) + [0.0]:
+                Rh = Rp @ Rxyz((hx, hy, hz))
+                knee_z = W[h][1][2] + (Rh @ L[k])[2]
+                shin_z = (Rh @ (Rky @ Rk @ L["ankle_" + sd]).T)[2]    # ankle below the knee, every bend
+                gap = np.abs(knee_z + shin_z - target)
+                i = int(np.argmin(gap + 0.002 * np.abs(kx - k0[0])))
+                if gap[i] <= tol:
+                    keys["rot"][h][f] = [round(float(hx), 2), hy, hz]
+                    keys["rot"][k][f] = [round(float(kx[i]), 2), k0[1], k0[2]]
+                    moved += 1
+                    break
+    return moved
+
+
 def fit_all(world, y0, people, N, c):
     """people {id: (frames, kps)} -> DATA['chars'] entries + per-person report"""
     from body_constraints import image_keys
@@ -955,6 +1068,18 @@ def fit_all(world, y0, people, N, c):
                     hint['_body_unanchored']=True
                     hint['legs']='free'
                     hint.setdefault('kp_weight',2.)
+            # sitting: SAM 3D Body's legs say so (thighs off the torso line, knees bent) -> seated legs on a seat at
+            # SAM 3D Body's hip height; config.json "auto_seat": false or a hand-set leg hint keeps the old way
+            manual = ((c.get("_hints") or {}).get("people") or {}).get(str(pid)) or {}
+            if c.get("auto_seat", True) and not any(k in manual for k in ('legs','leg_pose','mount','pelvis_z','seat_height','pose')):
+                down = [world.R_cw(int(f)) @ np.array([0., 0., -1.]) for f in body[prefix+'_f']]   # the floor's down, camera axes
+                ranges = seated_ranges(body[prefix+'_f'], xyz, c.get('_fps', 30.), down=down)
+                if ranges:
+                    hip_z = [[t[0], t[3]] for t in hint.get('_body_start', [])]
+                    hint = seat_hint(hint, ranges, hip_z, fs, K, fs)
+                    log("      sitting (SAM 3D Body legs): %s" % ", ".join(
+                        "frames %d-%d on %.2f m" % (a, b, z) for (a, b, _), (_, _, z) in zip(
+                            [r for r in hint['legs'] if r[2] == 'seated'], hint['seat_height'])))
         rig, Q, err = cached_fit_track(world, y0, fs, K, height, c, style, hint, lifts.get(pid), p3)
         sm = (hint or {}).get("smooth", 1.0 if (hint or {}).get("follow_dots") else c.get("smooth_frames", 1.5))
         arm_confidence=None
@@ -963,6 +1088,12 @@ def fit_all(world, y0, people, N, c):
             arm_confidence[~np.isin(np.arange(N),fs)]=0
         keys, Bq = assemble(rig, Q, N, float(sm), span=(min(fs), max(fs)),
                             confidence=arm_confidence,fps=c.get('_fps',30.))
+        seated_f = [f for a, b, v in (hint.get('legs') if _is_ranges(hint.get('legs')) else []) if v == 'seated'
+                    for f in range(int(a), int(b) + 1)]
+        if seated_f and not hint.get('mount') and pid not in c.get('_on_animal', ()):   # a rider's feet hang
+            n_ = feet_to_floor(keys, height, seated_f, style)
+            if n_:
+                log("      seated feet down to the floor in %d leg-frames" % n_)
         if c.get('_persistent_tracks'):
             keys['visible'] = visible_frames(fs, N, c.get('_fps', 30.), c.get('fill_gap_seconds', 0.5))
         if c.get("motion_prior") or (c.get("_hints") or {}).get("motion_prior"):   # opt-in: real-world movement, soft

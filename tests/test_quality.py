@@ -59,16 +59,52 @@ class TestStats(unittest.TestCase):
         self.assertEqual(quality.track_stats(*track(30, 17), fps=30.0)["feet_seen"], 1.0)
         self.assertEqual(quality.track_stats(*track(30, 11), fps=30.0)["feet_seen"], 0.0)
 
-    def test_jumps(self):
-        n = 40
-        rot = np.zeros((n, 3)); rot[:, 0] = np.linspace(0, 20, n)          # 0.5 deg a frame: smooth
-        ch = {"root": [[0, 0, 0, 0]] * n, "rot": {"elbow_L": rot.tolist()}, "visible": [True] * n}
-        self.assertEqual(quality.jumps(ch), [])
-        ch["root"] = [[0.05 * f, 0, 0, 0] for f in range(n)]                 # walking 5 cm a frame: not a jump
-        self.assertEqual(quality.jumps(ch), [])
-        rot[20:, 0] += 30                                                    # one sudden 30 deg step
-        ch["rot"]["elbow_L"] = rot.tolist()
-        self.assertIn(20, quality.jumps(ch))
+class TestMotion(unittest.TestCase):
+    """the character's motion on screen judged against the detected joints"""
+
+    @staticmethod
+    def person(n, arm, noise=0.0, seed=0):
+        """n frames of a standing person whose right forearm points at angle arm(f) (deg), joints jittered by noise px"""
+        rng = np.random.default_rng(seed); out = {}
+        for f in range(n):
+            P = np.zeros((17, 3)); P[:, 2] = 0.9
+            P[:, :2] = [[500, 100]] * 17
+            P[5, :2], P[6, :2] = [470, 150], [530, 150]; P[7, :2], P[9, :2] = [460, 220], [455, 290]
+            P[11, :2], P[12, :2] = [480, 280], [520, 280]; P[13, :2], P[14, :2] = [478, 380], [522, 380]
+            P[15, :2], P[16, :2] = [476, 480], [524, 480]
+            a = np.radians(arm(f)); P[8, :2] = [540, 220]; P[10, :2] = P[8, :2] + 70 * np.array([np.cos(a), np.sin(a)])
+            P[:, :2] += rng.normal(0, noise, (17, 2)) if noise else 0
+            out[f] = P
+        return out
+
+    def test_a_character_smoother_than_the_video_passes(self):
+        wave = lambda f: 90 + 40 * np.sin(f / 4.0)
+        det = self.person(60, wave, noise=2.0)
+        rig = {f: P[:, :2] for f, P in self.person(60, wave).items()}
+        row = quality.motion(det, rig)
+        self.assertLess(row["shake_deg"], row["video_shake_deg"])
+        self.assertIsNone(quality.shaky(row))
+        self.assertGreater(row["follow_speed"], 0.9)                     # follows the wave at full speed
+
+    def test_a_flailing_arm_is_flagged(self):
+        det = self.person(60, lambda f: 90.0, noise=1.0)                  # the person holds still
+        rig = {f: P[:, :2] for f, P in self.person(60, lambda f: 90 + (35 if f % 2 else -35)).items()}
+        row = quality.motion(det, rig)
+        self.assertIn("shakes more", quality.shaky(row))
+        self.assertTrue(row["shake_frames"])
+
+    def test_damped_fast_motion_is_reported(self):
+        fast = lambda f: 90 + 60 * np.sin(f / 3.0)
+        det = self.person(60, fast)
+        rig = {f: P[:, :2] for f, P in self.person(60, lambda f: 90 + 0.4 * (fast(f) - 90)).items()}
+        self.assertLess(quality.motion(det, rig)["follow_speed"], quality.LIMITS["follow_speed"])
+
+    def test_unsure_limbs_give_no_numbers(self):
+        det = self.person(30, lambda f: 90.0)
+        for P in det.values():
+            P[:, 2] = 0.1
+        row = quality.motion(det, {f: P[:, :2] for f, P in det.items()})
+        self.assertIsNone(row["shake_deg"]); self.assertIsNone(row["follow_speed"]); self.assertIsNone(quality.shaky(row))
 
 
 class TestFloorShift(unittest.TestCase):

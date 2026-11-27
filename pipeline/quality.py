@@ -5,8 +5,12 @@
 
 Every fit writes the same numbers to report.json ("quality") and adds the flags to its warnings:
   fit_error_pct   how far the character's joints are from the detected joints, % of the body height
-  jumps_per_100   frames with a sudden movement per 100 frames (a joint turning > 6 deg in one frame, a jerk > 5 deg,
-                  or the body's step changing by > 4 cm from one frame to the next)
+  shake_deg       how much the character's limbs jump on screen from frame to frame (90th percentile, deg), next to
+                  video_shake_deg, the same for the joints detected in the video (they shake too: detector noise);
+                  body_shake_pct / video_body_shake_pct the same for the body's position, % of its height.  Flagged
+                  only when the character shakes clearly more than the video's own joints (LIMITS shake_*)
+  follow_speed    how fast the character's limbs turn where the video's limbs clearly turn (1 = as fast; under
+                  LIMITS follow_speed the fast motion is damped: the character lags)
   feet_seen       share of the frames in which an ankle was detected
   foot_gap_m      lowest foot above (+) / below (-) the floor, median
   pose_change     how much the pose itself changes (0 = rigid: a statue, a poster, a picture)
@@ -18,7 +22,8 @@ import os, sys
 import numpy as np
 
 SURE = 0.5                                     # a joint the pose model was sure of
-LIMITS = {"fit_error_pct": 8.0, "jumps_per_100": 10.0, "foot_gap_m": 0.10, "feet_seen": 0.5, "pose_change": 0.03}
+LIMITS = {"fit_error_pct": 8.0, "foot_gap_m": 0.10, "feet_seen": 0.5, "pose_change": 0.03,
+          "shake_vs_video": 1.2, "shake_min_deg": 3.0, "shake_min_pct": 1.0, "follow_speed": 0.6}
 
 
 def track_stats(fs, K, fps=30.0):
@@ -61,26 +66,84 @@ def drop_junk(people, c, fps, log=None):
     return keep
 
 
-def _wrap(a):
-    return (a + 180.0) % 360.0 - 180.0
+LIMBS = {"upper arm L": (5, 7), "forearm L": (7, 9), "upper arm R": (6, 8), "forearm R": (8, 10),
+         "thigh L": (11, 13), "shin L": (13, 15), "thigh R": (12, 14), "shin R": (14, 16)}      # COCO joint pairs
 
 
-def jumps(ch, deg=6.0, acc=5.0, move=0.04):
-    """frames with a sudden movement, any joint"""
-    root = np.array(ch["root"], float)
-    vis = np.array(ch.get("visible") or [1] * len(root), bool)
-    series = [root[:, 3]] if root.shape[1] > 3 else []
-    for r in ch["rot"].values():
-        r = np.array(r, float)
-        series += [r[:, ax] for ax in range(3) if np.ptp(r[:, ax]) > 0.5]
-    bad = set()
-    for s in series:
-        v = _wrap(np.diff(s))
-        bad |= set(np.where(np.abs(v) > deg)[0] + 1) | set(np.where(np.abs(np.diff(v)) > acc)[0] + 1)
-    # position: a sudden CHANGE of the step (every step over 4 cm would be plain walking at 30 fps)
-    step = np.diff(root[:, :3], axis=0)
-    bad |= set(np.where(np.linalg.norm(np.diff(step, axis=0), axis=1) > move)[0] + 1)
-    return sorted(i for i in bad if vis[i] and vis[i - 1])
+def _runs(fs):
+    """consecutive frame runs of sorted frames fs"""
+    out, cur = [], []
+    for f in fs:
+        if cur and f != cur[-1] + 1:
+            out.append(cur); cur = []
+        cur.append(f)
+    if cur:
+        out.append(cur)
+    return out
+
+
+def motion(det, rig, min_px=15.0):
+    """The motion on screen, the character's against the person's in the video.
+      det: {frame: (17, 3) detected COCO joints, px + score, same pixels as rig}; rig: {frame: (17, 2) the character's
+      joints projected}.  Only the frames both have, and limbs whose two ends were detected surely.
+    shake = how much a limb's screen angle jumps from frame to frame (|second difference|, deg), the body's position
+    jump in % of its height on screen; the detected joints shake too (detector noise), so the character is judged
+    against them: a character that shakes more than the video's own joints is shaky.
+    follow = how far the character's limbs turn, over 6 frames, where the video's limbs clearly turn (20 deg or
+    more; the net turn, so detector noise mostly cancels), 1 = as far."""
+    cs, vs, cb, vb, frames = [], [], [], [], set()
+    ch_speed = vid_speed = 0.0; moving = 0
+    for a, b in LIMBS.values():
+        fs = [f for f in sorted(det) if f in rig and det[f][a, 2] > SURE and det[f][b, 2] > SURE
+              and np.linalg.norm(det[f][b, :2] - det[f][a, :2]) >= min_px]
+        for run in _runs(fs):
+            if len(run) < 3:
+                continue
+            ang = lambda P: np.degrees(np.unwrap([np.arctan2(*(P[f][b, :2] - P[f][a, :2])[::-1]) for f in run]))
+            A_c, A_v = ang(rig), ang(det)
+            c2, v2 = np.abs(np.diff(A_c, 2)), np.abs(np.diff(A_v, 2))
+            cs += list(c2); vs += list(v2)
+            frames |= {run[i + 1] for i in np.where((c2 > 6.0) & (c2 > v2))[0]}
+            w = 6                                               # net turn over w frames: detector noise mostly cancels
+            if len(run) > w:
+                dc, dv = np.abs(A_c[w:] - A_c[:-w]), np.abs(A_v[w:] - A_v[:-w])
+                m = dv >= 20.0                                  # the video's limb clearly turning
+                ch_speed += float(dc[m].sum()); vid_speed += float(dv[m].sum()); moving += int(m.sum())
+    for run in _runs([f for f in sorted(det) if f in rig and (det[f][[11, 12], 2] > SURE).all()]):
+        if len(run) < 3:
+            continue
+        h = np.array([max(40.0, float(np.ptp(det[f][det[f][:, 2] > 0.3, 1]))) for f in run])
+        P_c = np.array([rig[f][[11, 12]].mean(0) for f in run]); P_v = np.array([det[f][[11, 12], :2].mean(0) for f in run])
+        cb += list(np.linalg.norm(np.diff(P_c, 2, axis=0), axis=1) / h[1:-1] * 100)
+        vb += list(np.linalg.norm(np.diff(P_v, 2, axis=0), axis=1) / h[1:-1] * 100)
+    p90 = lambda x: round(float(np.percentile(x, 90)), 2) if len(x) >= 8 else None
+    return {"shake_deg": p90(cs), "video_shake_deg": p90(vs), "body_shake_pct": p90(cb), "video_body_shake_pct": p90(vb),
+            "follow_speed": round(ch_speed / vid_speed, 2) if moving >= 10 and vid_speed > 0 else None,
+            "shake_frames": sorted(int(f) for f in frames)}
+
+
+def screen_motion(ch, track, cam, y0, frames):
+    """motion() of one fitted character against its track"""
+    from compare import rig_uv
+    from body_constraints import image_keys
+    det, rig = {}, {}
+    for f in range(frames):
+        k = track["frames"].get(str(f))
+        if k is None or f >= len(ch["visible"]) or not ch["visible"][f]:
+            continue
+        k = image_keys(k, cam.W, cam.H, y0).copy(); k[:, 1] -= y0
+        det[f] = k; rig[f] = np.asarray(rig_uv(ch, cam, f), float)
+    return motion(det, rig)
+
+
+def shaky(row):
+    """why the motion is flagged, or None"""
+    for c, v, least, what in (("shake_deg", "video_shake_deg", "shake_min_deg", "limbs %.1f deg vs %.1f"),
+                              ("body_shake_pct", "video_body_shake_pct", "shake_min_pct", "body %.1f%% vs %.1f%% of its height")):
+        if row.get(c) is not None and row.get(v) is not None and row[c] > LIMITS[least] \
+                and row[c] > LIMITS["shake_vs_video"] * row[v]:
+            return "shakes more than the person in the video (" + what % (row[c], row[v]) + " a frame)"
+    return None
 
 
 def foot_gap(ch):
@@ -150,9 +213,6 @@ def measure(data, pose, y0):
         row["frames"] = vis
         t = tracks.get(ch.get("track_id"))
         try:
-            jf = jumps(ch)
-            row["jumps_per_100"] = round(100.0 * len(jf) / max(vis, 1), 1)
-            row["jump_frames"] = [int(f) for f in jf[:500]]     # the joint editor opens on these first
             g = foot_gap(ch)
             row["foot_gap_m"] = None if g is None else round(g, 3)
             if t is not None:
@@ -162,13 +222,17 @@ def measure(data, pose, y0):
                 if cam is not None:
                     e = fit_error(ch, t, cam, y0, int(data["frames"]))
                     row["fit_error_pct"] = None if e is None else round(e, 1)
+                    row.update(screen_motion(ch, t, cam, y0, int(data["frames"])))
         except Exception as e:                               # the numbers must never stop a clip
             row["error"] = str(e)[:200]
         why = []
         if (row.get("fit_error_pct") or 0) > LIMITS["fit_error_pct"]:
             why.append("joints %.0f%% of the body off the detected ones" % row["fit_error_pct"])
-        if (row.get("jumps_per_100") or 0) > LIMITS["jumps_per_100"]:
-            why.append("jerky (%.0f sudden movements per 100 frames)" % row["jumps_per_100"])
+        s = shaky(row)
+        if s:
+            why.append(s)
+        if row.get("follow_speed") is not None and row["follow_speed"] < LIMITS["follow_speed"]:
+            why.append("lags fast motion (limbs turn %.0f%% as fast as in the video)" % (100 * row["follow_speed"]))
         if row.get("feet_seen") is not None and row["feet_seen"] < LIMITS["feet_seen"]:
             why.append("feet not seen in most frames: size and distance are a guess")
         elif row.get("foot_gap_m") is not None and abs(row["foot_gap_m"]) > LIMITS["foot_gap_m"]:
@@ -243,9 +307,10 @@ def cached_alignment(data, pose, y0, work):
 
 def show(q, log=print):
     for r in q["people"]:
-        log("    %-10s track %-3s %4d frames  fit %s%%  jumps %s /100  feet seen %s  foot gap %s m  pose change %s" % (
-            r["char"], r.get("track"), r["frames"], r.get("fit_error_pct"), r.get("jumps_per_100"), r.get("feet_seen"),
-            r.get("foot_gap_m"), r.get("pose_change")))
+        log("    %-10s track %-3s %4d frames  fit %s%%  shake %s/%s deg (video)  follows %s  feet seen %s  foot gap %s m  "
+            "pose change %s" % (r["char"], r.get("track"), r["frames"], r.get("fit_error_pct"), r.get("shake_deg"),
+                                r.get("video_shake_deg"), r.get("follow_speed"), r.get("feet_seen"), r.get("foot_gap_m"),
+                                r.get("pose_change")))
         for w in r["flags"]:
             log("       ! " + w)
 

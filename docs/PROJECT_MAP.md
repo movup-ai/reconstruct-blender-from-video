@@ -40,9 +40,10 @@ in [MODEL_FLOW.md](MODEL_FLOW.md).
 | `get_model.py` | Downloads Depth Anything V2 Small (Setup.bat) |
 | `metric_scene.py`, `metric_observe.py` | MoGe depth (cached) + Mask2Former's floor / wall / ceiling pixels: gravity, world yaw, camera height, body-proxy scale |
 | `sam3d_body.py` | SAM 3D Body worker, mesh raster, depth calibration, metric placement |
-| `body_constraints.py`, `fit_people.py`, `motion_prior.py` | Character fit to the joints with SAM 3D Body priors (motion prior opt-in) |
+| `body_constraints.py`, `fit_people.py`, `motion_prior.py` | Character fit to the joints with SAM 3D Body priors, seated where SAM 3D Body's legs sit (motion prior opt-in) |
 | `rig.py` | numpy copy of the Blender character rig (the `sample` mesh) |
-| `quality.py` | Junk-track filter, quality numbers, half-body floor shift, human alignment numbers |
+| `quality.py` | Junk-track filter, quality numbers (shake and lag against the video), half-body floor shift, human alignment numbers |
+| `real_people.py` | Leaves out tracks that are not real people (statues, pictures, screens, mirrors, blobs) from Mask2Former's names |
 | `validation.py`, `dependencies.py` | Content digests and cached reports |
 | `source_exposure.py` | Optional relative brightness matching (config `source_exposure`, off by default) |
 | `colour_card.py` | The colour card applied before every render |
