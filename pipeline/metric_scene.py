@@ -30,14 +30,6 @@ def points(depth, K):
                      (y - K[1, 2]) / K[1, 1] * depth, depth), -1)
 
 
-def resample_depth(depth, K, shape):
-    """Keep the same optical rays when reusing observations at the set builder's size."""
-    h, w = shape; scaled = np.asarray(K, float).copy()
-    scaled[0] *= w/depth.shape[1]; scaled[1] *= h/depth.shape[0]
-    resized = cv2.resize(depth, (w, h), interpolation=cv2.INTER_NEAREST)
-    return points(resized, scaled)
-
-
 def robust_scale(ratios, minimum=3):
     values = np.asarray(ratios, float)
     values = values[np.isfinite(values) & (values > .02) & (values < 50)]

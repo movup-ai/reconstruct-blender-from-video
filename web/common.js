@@ -66,7 +66,6 @@ function tookText(t, st) {
 function fmtTime(s) { s = Math.max(0, Math.round(s)); return s < 60 ? s + 's' : Math.floor(s / 60) + 'm ' + (s % 60) + 's'; }
 function segInit(box, onPick) { box.querySelectorAll('button').forEach(b => b.onclick = () => { segSet(box, b.dataset.v); onPick && onPick(b.dataset.v); }); }
 function segSet(box, v) { box.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === v)); }
-function segGet(box) { const b = box.querySelector('button.on'); return b ? b.dataset.v : null; }
 
 // ---- shared top bar: Clips · Submissions · Settings · Help, with a live queue indicator
 function nav(active) {

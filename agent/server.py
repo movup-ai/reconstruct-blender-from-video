@@ -555,27 +555,13 @@ def make_handler(app):
         def do_POST(self):
             # Read the whole request body before answering: a reply sent while the browser is still sending the body
             # makes Windows reset the connection, so the browser (or a test) sees "connection reset" instead of the
-            # answer.  An upload streams its own body; a too-large body closes the connection after the answer.
-            self._raw = b""
-            if urlparse(self.path).path.rstrip("/") != "/api/upload":
-                n = int(self.headers.get("Content-Length") or 0)
-                if n > 20 * 1024 * 1024:
-                    self.close_connection = True
-                    return self.send(413, {"error": "request too large"})
-                self._raw = self.rfile.read(n) if n > 0 else b""
-            self.handle_any(self.post)
-
-        def drain(self, limit=64 * 1024 * 1024):
-            """an upload refused before it was read: read and drop its body, or close the connection when it is huge"""
+            # answer.  A too-large body closes the connection after the answer.
             n = int(self.headers.get("Content-Length") or 0)
-            if n > limit:
+            if n > 20 * 1024 * 1024:
                 self.close_connection = True
-                return
-            while n > 0:
-                chunk = self.rfile.read(min(1 << 20, n))
-                if not chunk:
-                    break
-                n -= len(chunk)
+                return self.send(413, {"error": "request too large"})
+            self._raw = self.rfile.read(n) if n > 0 else b""
+            self.handle_any(self.post)
 
         # ---- who is asking
         def local(self):
@@ -627,8 +613,6 @@ def make_handler(app):
                 return self.send(200, out)
             if parts[:2] == ["api", "clip"] and len(parts) == 3:
                 return self.send(200, ws.clip_info(parts[2]))
-            if parts == ["api", "report"]:
-                return self.send(200, ws.report_rows())
             if parts == ["api", "validate"]:
                 from . import validate
                 return self.send(200, validate.check_all(c["submit_root"]) if os.path.isdir(c["submit_root"]) else [])
@@ -660,71 +644,12 @@ def make_handler(app):
                     return self.file(media.clip_thumb(c, cl), "image/jpeg")
                 if kind == "thumb" and len(parts) == 4:
                     return self.file(os.path.join(f["marks"], "thumbs", "P%d.jpg" % int(re.sub(r"\D", "", parts[3]) or 0)), "image/jpeg")
-                if kind in ("comparison", "white_model"):
+                if kind == "comparison":
                     m = sorted(glob.glob(os.path.join(f["submit"], kind, "*.mp4")))
                     return self.file(m[0] if m else None, "video/mp4")
                 if kind == "objects_preview":
                     return self.file(f["objects_preview"], "image/jpeg")
             raise HttpError(404, "not found")
-
-        # ---- upload: raw file body, streamed to disk (no size held in memory)
-        def upload(self, ws, q):
-            try:
-                return self._upload(ws, q)
-            except HttpError:
-                if not getattr(self, "_up_started", False):           # refused before reading: drop the body first
-                    self.drain()
-                raise
-
-        def _upload(self, ws, q):
-            self._up_started = False
-            VIDEO_EXT = (".mp4", ".mov", ".mkv", ".avi", ".m4v")
-            fname = os.path.basename((q.get("name") or [""])[0]).strip()
-            film = (q.get("film") or [""])[0].strip()
-            if not ws.c["source_root"] or not os.path.isdir(ws.c["source_root"]):
-                raise HttpError(409, "choose your source folder first (Clips page)")
-            if not fname or os.path.splitext(fname)[1].lower() not in VIDEO_EXT:
-                raise HttpError(400, "only video files (%s)" % ", ".join(VIDEO_EXT))
-            if not film or re.search(r'[\\/:*?"<>|]', film) or film in (".", "..") or len(film) > 80:
-                raise HttpError(400, "give the film a plain folder name (no \\ / : * ? \" < > |)")
-            fname = re.sub(r'[\\/:*?"<>|]+', "_", fname)
-            n = int(self.headers.get("Content-Length") or 0)
-            if n <= 0:
-                raise HttpError(400, "empty file")
-            if n > 20 * 1024 ** 3:
-                raise HttpError(413, "file larger than 20 GB")
-            root = os.path.abspath(ws.c["source_root"])
-            dest_dir = next((os.path.dirname(cl.video) for cl in ws.lib.clips if cl.film == film), os.path.join(root, film))
-            if not os.path.abspath(dest_dir).startswith(root):
-                raise HttpError(400, "bad folder")
-            os.makedirs(dest_dir, exist_ok=True)
-            stem, ext = os.path.splitext(fname)
-            dest = os.path.join(dest_dir, fname); k = 2
-            while os.path.exists(dest):                               # never overwrite a clip
-                dest = os.path.join(dest_dir, "%s (%d)%s" % (stem, k, ext)); k += 1
-            tmp = dest + ".uploading"
-            left = n
-            self._up_started = True
-            try:
-                with open(tmp, "wb") as fh:
-                    while left > 0:
-                        chunk = self.rfile.read(min(1 << 20, left))
-                        if not chunk:
-                            raise HttpError(400, "upload interrupted")
-                        fh.write(chunk); left -= len(chunk)
-                os.replace(tmp, dest)
-            finally:
-                if os.path.exists(tmp):
-                    os.remove(tmp)
-            ws.lib.rescan()
-            cl = next((x for x in ws.lib.clips if os.path.normcase(x.video) == os.path.normcase(os.path.abspath(dest))), None)
-            if cl and not app.runner.paused:                                   # the queue runs: the new video joins it
-                try:
-                    ws.enqueue(cl); app.runner.wake()
-                except HttpError:
-                    pass                                             # a Reset is running: Start queues it later
-            log.info("uploaded %s (%.1f MB) to %s", os.path.basename(dest), n / 1e6, dest_dir)
-            return self.send(200, {"ok": True, "file": os.path.basename(dest), "clip": cl.to_dict() if cl else None})
 
         # ---- POST
         def post(self):
@@ -732,8 +657,6 @@ def make_handler(app):
             parts = [unquote(x) for x in u.path.strip("/").split("/") if x]
             q = parse_qs(u.query)
             ws = app.ws
-            if parts == ["api", "upload"]:
-                return self.upload(ws, q)
             if parts == ["api", "open"]:                                 # opens Explorer: only on the PC running the app
                 if not self.local():
                     raise HttpError(403, "folders open only on the PC running Blender Agent")
@@ -790,15 +713,6 @@ def make_handler(app):
                 return self.send(200, ws.reset([], dry=(q.get("dry") or ["0"])[0] == "1", all_clips=True))
             if parts == ["api", "cancel_queued"]:
                 return self.send(200, {"ok": True, "cancelled": app.store.cancel_queued()})
-            if parts == ["api", "rescan"]:
-                before = set(ws.lib.by_id)
-                n = ws.lib.rescan()
-                new = [cl for cl in ws.lib.clips if cl.id not in before]
-                if new and not app.runner.paused:                                  # the queue runs: new videos join it
-                    for cl in new:
-                        ws.enqueue(cl)
-                    app.runner.wake()
-                return self.send(200, {"ok": True, "clips": n, "new": len(new)})
             if parts == ["api", "quit"]:                                 # stops the app
                 if not self.local():
                     raise HttpError(403, "Blender Agent can be stopped only on the PC running it")

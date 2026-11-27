@@ -1,8 +1,6 @@
 """Geometric regressions: metric observation maths, the camera model and the body raster."""
-import copy
 import os
 import sys
-import tempfile
 import unittest
 
 import numpy as np
@@ -50,12 +48,6 @@ class ObservationTests(unittest.TestCase):
         uv = p @ K.T; uv = uv[...,:2]/uv[...,2:]
         y,x = np.indices((24,32))
         np.testing.assert_allclose(uv, np.stack((x,y),-1), atol=1e-12)
-
-    def test_environment_reuses_shared_depth_at_a_different_resolution(self):
-        K = np.array([[40.,0,40.],[0,40.,30.],[0,0,1.]])
-        p = MS.resample_depth(np.full((60,80),5.),K,(120,160))
-        np.testing.assert_allclose(p[60,80],[0.,0.,5.])
-        np.testing.assert_allclose(p[60,120],[2.5,0.,5.])
 
     def test_box_mask_uses_picture_crop_and_clips_boundaries(self):
         pose = {"people":[{"boxes":{"0":[-20,30,50,100]}}]}

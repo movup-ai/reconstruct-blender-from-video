@@ -8,23 +8,16 @@ JOINTS = ["pelvis", "spine", "chest", "neck", "head",
           "hip_L", "knee_L", "ankle_L", "hip_R", "knee_R", "ankle_R"]
 
 def joint_defs(height, style="sample"):
-    """style "sample": the client's sample character (11_2 blend; the default): one torso block, head on the torso, no neck / hands / feet.
-    style "classic": the earlier mannequin (neck, hands, feet; the fallback when the sample mesh asset is missing)."""
+    """the client's sample character (11_2 blend, the only rig): one torso block, head on the torso, no neck / hands / feet"""
     s = height / 1.75
-    if style == "sample":
-        J = [("pelvis", "root", (0, 0, 0.94)), ("spine", "pelvis", (0, 0, 0)), ("chest", "spine", (0, 0, 0)),
-             ("neck", "chest", (0, 0, 0.52)), ("head", "neck", (0, 0, 0))]
-        for side, sx in (("L", -1), ("R", 1)):
-            J += [("shoulder_" + side, "chest", (sx * 0.222, 0, 0.482)), ("elbow_" + side, "shoulder_" + side, (0, 0, -0.274)),
-                  ("wrist_" + side, "elbow_" + side, (0, 0, -0.335)), ("hip_" + side, "pelvis", (sx * 0.081, 0, 0)),
-                  ("knee_" + side, "hip_" + side, (0, 0, -0.459)), ("ankle_" + side, "knee_" + side, (0, 0, -0.42))]
-        return [(n, p, np.array(o, float) * s) for n, p, o in J], s
-    J = [("pelvis", "root", (0, 0, 0.93)), ("spine", "pelvis", (0, 0, 0.10)), ("chest", "spine", (0, 0, 0.17)),
-         ("neck", "chest", (0, 0, 0.30)), ("head", "neck", (0, 0, 0.08))]
+    if style != "sample":
+        raise ValueError("unknown character style %r (the run uses 'sample')" % style)
+    J = [("pelvis", "root", (0, 0, 0.94)), ("spine", "pelvis", (0, 0, 0)), ("chest", "spine", (0, 0, 0)),
+         ("neck", "chest", (0, 0, 0.52)), ("head", "neck", (0, 0, 0))]
     for side, sx in (("L", -1), ("R", 1)):
-        J += [("shoulder_" + side, "chest", (sx * 0.225, 0, 0.25)), ("elbow_" + side, "shoulder_" + side, (0, 0, -0.28)),
-              ("wrist_" + side, "elbow_" + side, (0, 0, -0.25)), ("hip_" + side, "pelvis", (sx * 0.095, 0, -0.04)),
-              ("knee_" + side, "hip_" + side, (0, 0, -0.42)), ("ankle_" + side, "knee_" + side, (0, 0, -0.43))]
+        J += [("shoulder_" + side, "chest", (sx * 0.222, 0, 0.482)), ("elbow_" + side, "shoulder_" + side, (0, 0, -0.274)),
+              ("wrist_" + side, "elbow_" + side, (0, 0, -0.335)), ("hip_" + side, "pelvis", (sx * 0.081, 0, 0)),
+              ("knee_" + side, "hip_" + side, (0, 0, -0.459)), ("ankle_" + side, "knee_" + side, (0, 0, -0.42))]
     return [(n, p, np.array(o, float) * s) for n, p, o in J], s
 
 def Rxyz(r):
@@ -37,8 +30,6 @@ def Rxyz(r):
 
 # COCO-17 keypoints as points on the rig: (joint, local offset / s)
 COCO_ON_RIG = {
-  "classic": [("head", (0, 0.120, 0.07)), ("head", (-0.035, 0.110, 0.11)), ("head", (0.035, 0.110, 0.11)),
-              ("head", (-0.125, 0.0, 0.09)), ("head", (0.125, 0.0, 0.09))],
   "sample":  [("head", (0, 0.140, 0.125)), ("head", (-0.040, 0.125, 0.165)), ("head", (0.040, 0.125, 0.165)),
               ("head", (-0.135, 0.02, 0.145)), ("head", (0.135, 0.02, 0.145))]}
 BODY_ON_RIG = [("shoulder_L", (0, 0, 0)), ("shoulder_R", (0, 0, 0)), ("elbow_L", (0, 0, 0)), ("elbow_R", (0, 0, 0)),
@@ -53,7 +44,7 @@ class Rig:
         self.J, self.s = joint_defs(height, style)
         face = COCO_ON_RIG[style]
         self.coco = [(j, np.array(o) * self.s) for j, o in face + BODY_ON_RIG]
-        self.sole = (0.063 if style == "sample" else 0.065) * self.s    # ankle joint height when standing
+        self.sole = 0.063 * self.s    # ankle joint height when standing
 
     def fk(self, loc, yaw, rot, pelvis_z):
         """world (R, t) of every joint.  rot: {joint: (rx,ry,rz) deg}"""

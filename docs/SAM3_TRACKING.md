@@ -10,8 +10,7 @@ measures COCO-17 joints inside each mask. SAM 3D Body then supplies metric body 
 2. Start the clip. Tracking runs when the clip has no marks yet, when the checkpoint or a tracking setting changed
    (`tracking_signature`), or when the masks are missing.
 
-When a clip is tracked again, the previous marks and any files from earlier builds (old joint corrections, reviews,
-hints, the old joint editor) are kept under `output/.../<clip>/tracking_backups/<timestamp>/`. If inference fails,
+When a clip is tracked again, the new marks replace the old ones only once tracking has finished; if inference fails,
 the previous marks stay active.
 
 ## Tracking and memory

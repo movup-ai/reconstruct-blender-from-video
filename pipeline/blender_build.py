@@ -23,22 +23,6 @@ def srgb(r, g, b):
 COLORS = {k: srgb(*v) for k, v in DATA["palette"].items()}
 SKY = srgb(*DATA.get("sky", [228, 229, 232]))
 EXPOSURE = DATA.get("exposure", 1.2)
-GAIN = DATA.get("gain", {"ground": 2.2})
-
-# ------------------------------------------------------------------ math (pure python, shared with the preview tool)
-def mmul(A, B):
-    return [[sum(A[i][k] * B[k][j] for k in range(4)) for j in range(4)] for i in range(4)]
-def T(x, y, z):
-    return [[1, 0, 0, x], [0, 1, 0, y], [0, 0, 1, z], [0, 0, 0, 1]]
-def Rxyz(rx, ry, rz):  # degrees, Blender XYZ euler: R = Rz*Ry*Rx
-    a, b, c = map(math.radians, (rx, ry, rz))
-    ca, sa, cb, sb, cc, sc = math.cos(a), math.sin(a), math.cos(b), math.sin(b), math.cos(c), math.sin(c)
-    Rx = [[1, 0, 0, 0], [0, ca, -sa, 0], [0, sa, ca, 0], [0, 0, 0, 1]]
-    Ry = [[cb, 0, sb, 0], [0, 1, 0, 0], [-sb, 0, cb, 0], [0, 0, 0, 1]]
-    Rz = [[cc, -sc, 0, 0], [sc, cc, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
-    return mmul(Rz, mmul(Ry, Rx))
-def xf(M, p):
-    return [M[i][0] * p[0] + M[i][1] * p[1] + M[i][2] * p[2] + M[i][3] for i in range(3)]
 
 # ------------------------------------------------------------------ primitive meshes (verts, faces)
 BOX_F = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
@@ -65,25 +49,7 @@ def sphere(r, c=(0, 0, 0), seg=16, ring=10, sc=(1, 1, 1)):
     for j in range(seg):
         f.append((base + (j + 1) % seg, base + j, last))
     return v, f
-def frustum(r0, r1, h, c=(0, 0, 0), seg=16):
-    v = []
-    for z, r in ((0, r0), (h, r1)):
-        for j in range(seg):
-            a = 2 * math.pi * j / seg
-            v.append((c[0] + r * math.cos(a), c[1] + r * math.sin(a), c[2] + z))
-    f = [(j, (j + 1) % seg, seg + (j + 1) % seg, seg + j) for j in range(seg)]
-    f.append(tuple(range(seg - 1, -1, -1))); f.append(tuple(range(seg, 2 * seg)))
-    return v, f
-def merge(parts):
-    V, F = [], []
-    for v, f in parts:
-        n = len(V); V += list(v); F += [tuple(n + k for k in face) for face in f]
-    return V, F
-
 # ------------------------------------------------------------------ character rig
-JOINT_ORDER = ["pelvis", "spine", "chest", "neck", "head",
-               "shoulder_L", "elbow_L", "wrist_L", "shoulder_R", "elbow_R", "wrist_R",
-               "hip_L", "knee_L", "ankle_L", "hip_R", "knee_R", "ankle_R"]
 def head_mesh(r, c, seg=32, ring=20, rows=(7, 8)):
     """smooth sphere; the face marker is painted on it: the faces of two latitude rows (eye level) within
     about +-34 degrees of +Y get the marker colour.  Returns (verts, faces), {face index: colour}"""
@@ -133,78 +99,36 @@ def rig(kind, height):
     s = height / 1.75
     S = lambda *a: tuple(x * s for x in a)
     col = DATA["chars"][kind]["colour"]
-    if DATA["chars"][kind].get("style", "classic") == "sample":
-        # the client's sample character (11_2 blend): one torso block with the chest band, sphere head on the torso,
-        # upper / lower arm and leg blocks, no neck, hands or feet
-        J = [("pelvis", "root", S(0, 0, 0.94)), ("spine", "pelvis", S(0, 0, 0)), ("chest", "spine", S(0, 0, 0)),
-             ("neck", "chest", S(0, 0, 0.52)), ("head", "neck", S(0, 0, 0))]
-        for side, sx in (("L", -1), ("R", 1)):
-            J += [("shoulder_" + side, "chest", S(sx * 0.222, 0, 0.482)), ("elbow_" + side, "shoulder_" + side, S(0, 0, -0.274)),
-                  ("wrist_" + side, "elbow_" + side, S(0, 0, -0.335)), ("hip_" + side, "pelvis", S(sx * 0.081, 0, 0)),
-                  ("knee_" + side, "hip_" + side, S(0, 0, -0.459)), ("ankle_" + side, "knee_" + side, S(0, 0, -0.42))]
-        asset = sample_asset()
-        if asset:                                          # the client's own character mesh (assets/sample_character.json)
-            P = []
-            for j in ["chest", "head", "shoulder_L", "elbow_L", "shoulder_R", "elbow_R", "hip_L", "knee_L", "hip_R", "knee_R"]:
-                part = asset["parts"].get(j)
-                if not part:
-                    continue
-                v = [(x * s, y * s, z * s) for x, y, z in part["v"]]
-                P.append((j, (v, [tuple(f) for f in part["f"]]), col, part.get("smooth", False),
-                          {i: "marker" for i in part["marker_faces"]}))
-            return J, P
-        head = head_mesh(0.14 * s, S(0, 0.024, 0.145), seg=32, ring=30, rows=(13, 14))
-        chest = chest_mesh(*S(0.31, 0.157, 0.509), S(0, 0, 0.2545), 0.219 * s, 0.347 * s, 0.429 * s)
-        P = [("chest", chest[0], col, False, chest[1]), ("head", head[0], col, True, head[1])]
-        for side in ("L", "R"):
-            P += [("shoulder_" + side, box(*S(0.112, 0.112, 0.274), c=S(0, 0, -0.137)), col, False),
-                  ("elbow_" + side, box(*S(0.10, 0.096, 0.297), c=S(0, 0, -0.1485)), col, False),
-                  ("hip_" + side, box(*S(0.121, 0.121, 0.459), c=S(0, 0, -0.2295)), col, False),
-                  ("knee_" + side, box(*S(0.121, 0.121, 0.483), c=S(0, 0, -0.2415)), col, False)]
-        return J, P
-    J = [  # name, parent, rest offset in parent space   (character faces +Y, its right side is +X)
-        ("pelvis", "root", S(0, 0, 0.93)),
-        ("spine", "pelvis", S(0, 0, 0.10)),
-        ("chest", "spine", S(0, 0, 0.17)),
-        ("neck", "chest", S(0, 0, 0.30)),
-        ("head", "neck", S(0, 0, 0.08)),
-    ]
+    if DATA["chars"][kind].get("style", "sample") != "sample":
+        raise ValueError("unknown character style %r (the run uses 'sample')" % DATA["chars"][kind].get("style"))
+    # the client's sample character (11_2 blend): one torso block with the chest band, sphere head on the torso,
+    # upper / lower arm and leg blocks, no neck, hands or feet
+    J = [("pelvis", "root", S(0, 0, 0.94)), ("spine", "pelvis", S(0, 0, 0)), ("chest", "spine", S(0, 0, 0)),
+         ("neck", "chest", S(0, 0, 0.52)), ("head", "neck", S(0, 0, 0))]
     for side, sx in (("L", -1), ("R", 1)):
-        J += [("shoulder_" + side, "chest", S(sx * 0.225, 0, 0.25)),
-              ("elbow_" + side, "shoulder_" + side, S(0, 0, -0.28)),
-              ("wrist_" + side, "elbow_" + side, S(0, 0, -0.25)),
-              ("hip_" + side, "pelvis", S(sx * 0.095, 0, -0.04)),
-              ("knee_" + side, "hip_" + side, S(0, 0, -0.42)),
-              ("ankle_" + side, "knee_" + side, S(0, 0, -0.43))]
-    HR = 0.13 * s
-    head = head_mesh(HR, S(0, 0, 0.09))
-    chest = chest_mesh(*S(0.38, 0.22, 0.31), S(0, 0, 0.13), 0.20 * s, 0.125 * s, 0.195 * s)
-    P = [
-        ("pelvis", box(*S(0.36, 0.21, 0.18), c=S(0, 0, 0.02)), col, False),
-        ("spine", box(*S(0.36, 0.21, 0.19), c=S(0, 0, 0.08)), col, False),
-        ("chest", chest[0], col, False, chest[1]),              # chest marker painted on the front face (body direction)
-        ("neck", frustum(*S(0.05, 0.05, 0.10), c=S(0, 0, -0.03), seg=20), col, True),
-        ("head", head[0], col, True, head[1]),                  # face marker painted on the sphere (face direction)
-    ]
+        J += [("shoulder_" + side, "chest", S(sx * 0.222, 0, 0.482)), ("elbow_" + side, "shoulder_" + side, S(0, 0, -0.274)),
+              ("wrist_" + side, "elbow_" + side, S(0, 0, -0.335)), ("hip_" + side, "pelvis", S(sx * 0.081, 0, 0)),
+              ("knee_" + side, "hip_" + side, S(0, 0, -0.459)), ("ankle_" + side, "knee_" + side, S(0, 0, -0.42))]
+    asset = sample_asset()
+    if asset:                                          # the client's own character mesh (assets/sample_character.json)
+        P = []
+        for j in ["chest", "head", "shoulder_L", "elbow_L", "shoulder_R", "elbow_R", "hip_L", "knee_L", "hip_R", "knee_R"]:
+            part = asset["parts"].get(j)
+            if not part:
+                continue
+            v = [(x * s, y * s, z * s) for x, y, z in part["v"]]
+            P.append((j, (v, [tuple(f) for f in part["f"]]), col, part.get("smooth", False),
+                      {i: "marker" for i in part["marker_faces"]}))
+        return J, P
+    head = head_mesh(0.14 * s, S(0, 0.024, 0.145), seg=32, ring=30, rows=(13, 14))
+    chest = chest_mesh(*S(0.31, 0.157, 0.509), S(0, 0, 0.2545), 0.219 * s, 0.347 * s, 0.429 * s)
+    P = [("chest", chest[0], col, False, chest[1]), ("head", head[0], col, True, head[1])]
     for side in ("L", "R"):
-        P += [("shoulder_" + side, box(*S(0.09, 0.09, 0.30), c=S(0, 0, -0.13)), col, False),
-              ("elbow_" + side, box(*S(0.078, 0.078, 0.26), c=S(0, 0, -0.12)), col, False),
-              ("wrist_" + side, box(*S(0.05, 0.09, 0.16), c=S(0, 0.0, -0.08)), col, False),
-              ("hip_" + side, box(*S(0.13, 0.13, 0.45), c=S(0, 0, -0.20)), col, False),
-              ("knee_" + side, box(*S(0.105, 0.105, 0.44), c=S(0, 0, -0.21)), col, False),
-              ("ankle_" + side, box(*S(0.10, 0.25, 0.07), c=S(0, 0.06, -0.03)), col, False)]
-
+        P += [("shoulder_" + side, box(*S(0.112, 0.112, 0.274), c=S(0, 0, -0.137)), col, False),
+              ("elbow_" + side, box(*S(0.10, 0.096, 0.297), c=S(0, 0, -0.1485)), col, False),
+              ("hip_" + side, box(*S(0.121, 0.121, 0.459), c=S(0, 0, -0.2295)), col, False),
+              ("knee_" + side, box(*S(0.121, 0.121, 0.483), c=S(0, 0, -0.2415)), col, False)]
     return J, P
-
-ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-def fk(J, rot, root_M, pelvis_z=None):
-    W = {"root": root_M}
-    for name, parent, off in J:
-        if name == "pelvis" and pelvis_z is not None: off = (off[0], off[1], pelvis_z)
-        r = rot.get(name, (0, 0, 0))
-        W[name] = mmul(W[parent], mmul(T(off[0], off[1], off[2]), Rxyz(r[0], r[1], r[2])))
-    return W
 
 def char_pose(kind, f):
     """(root loc, root euler, {joint: euler}, pelvis height above the root) for frame index f.
@@ -213,60 +137,10 @@ def char_pose(kind, f):
     r = c["root"][f]
     return (r[0], r[1], r[2]), (0.0, 0.0, r[3]), {n: c["rot"][n][f] for n in c["rot"]}, c["pelvis_z"][f]
 
-# ------------------------------------------------------------------ set and props (geometry is baked into DATA)
+# ------------------------------------------------------------------ set (geometry is baked into DATA)
 def set_pieces():
     """list of (name, verts, faces, colour, layer, smooth)   layer: 0 backdrop, 1 terrain, 2 objects"""
     return [(m["name"], m["v"], m["f"], m["colour"], m.get("layer", 0), m.get("smooth", False)) for m in DATA["meshes"]]
-
-def prop_pose(p, f):
-    """per-frame transform of an animated prop: location, euler (deg), scale"""
-    k = p["keys"][f]
-    return k[0:3], k[3:6], k[6:9]
-
-def lzhd_lighting(bpy, scn):
-    """Eevee, Standard view, one sun (key light) + an even world (fill).  DATA["light"] (optional):
-    az = degrees the light comes from, around the camera's view (0 = from behind the camera, -90 = from screen left,
-    90 = from screen right, 180 = back light), el = degrees above the horizon, sun = strength (W/m2), ambient = world
-    strength, shadow = soft-shadow angle (deg)."""
-    L = dict({"az": -35.0, "el": 50.0, "sun": 2.6, "ambient": 0.55, "shadow": 8.0}, **(DATA.get("light") or {}))
-    for eng in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT"):
-        try:
-            scn.render.engine = eng; break
-        except TypeError:
-            continue
-    ee = scn.eevee
-    for a, v in (("taa_render_samples", 32), ("use_shadows", True), ("use_gtao", True), ("shadow_ray_count", 2), ("shadow_step_count", 8)):
-        try: setattr(ee, a, v)
-        except Exception: pass
-    try:
-        scn.view_settings.view_transform = "Standard"; scn.view_settings.look = "None"
-    except Exception: pass
-    scn.view_settings.exposure = 0.0
-    w = scn.world
-    w.use_nodes = True
-    bg = next((n for n in w.node_tree.nodes if n.type == "BACKGROUND"), None)
-    if bg:
-        bg.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0); bg.inputs["Strength"].default_value = L["ambient"]
-    from mathutils import Vector, Euler
-    cam0 = DATA["cam"][0]
-    vv = Euler([math.radians(x) for x in cam0[3:6]], "XYZ").to_matrix() @ Vector((0, 0, -1))     # camera view direction
-    n = math.hypot(vv.x, vv.y) or 1.0
-    view = (vv.x / n, vv.y / n)
-    a = math.radians(L["az"])                      # direction the light travels, turned from the view direction
-    dx = view[0] * math.cos(a) - view[1] * math.sin(a); dy = view[0] * math.sin(a) + view[1] * math.cos(a)
-    e = math.radians(L["el"])
-    d = (dx * math.cos(e), dy * math.cos(e), -math.sin(e))          # travel direction (down into the scene)
-    sd = bpy.data.lights.new("Key_sun", "SUN"); sd.energy = L["sun"]; sd.angle = math.radians(L["shadow"])
-    sun = bpy.data.objects.new("Key_sun", sd)
-    col = bpy.data.collections.get("Lights") or bpy.data.collections.new("Lights")
-    if col.name not in scn.collection.children: scn.collection.children.link(col)
-    col.objects.link(sun)
-    sun.rotation_euler = Vector(d).to_track_quat("-Z", "Y").to_euler()
-    sun.location = (cam0[0], cam0[1], cam0[2] + 3.0)
-    for i, q in enumerate(L.get("points") or []):          # practical lamps / light pools: [x, y, z, watts(, radius)]
-        pd = bpy.data.lights.new("Lamp_%d" % i, "POINT"); pd.energy = float(q[3])
-        pd.shadow_soft_size = float(q[4]) if len(q) > 4 else 0.3
-        po = bpy.data.objects.new("Lamp_%d" % i, pd); col.objects.link(po); po.location = tuple(q[:3])
 
 def build_blender():
     import bpy
@@ -281,8 +155,6 @@ def build_blender():
     for old in ([os.path.join(WORK_DIR, "render_done.txt")] if "render" in ARGS else []) + [BLEND_PATH, BLEND_PATH + "1"]:
         try: os.remove(old)
         except OSError: pass
-    try: os.remove(os.path.join(WORK_DIR,'l3_geometry.json'))     # left by an earlier (L3) build
-    except FileNotFoundError: pass
     try: bpy.context.preferences.filepaths.save_version = 0      # no 1.blend1 backup inside the submission folder
     except Exception: pass
     for ob in list(bpy.data.objects):
@@ -311,28 +183,11 @@ def build_blender():
         scn.world = bpy.data.worlds.new("World")
     scn.world.color = tuple(c / (2.0 ** EXPOSURE) for c in SKY[:3])
 
-    from render_settings import engine as render_engine
-    LZHD = render_engine(DATA,DATA)=='eevee'
     mats = {}
     for k, c in COLORS.items():
         m = bpy.data.materials.get("WM_" + k) or bpy.data.materials.new("WM_" + k)
-        g = 1.0 if LZHD else GAIN.get(k, GAIN.get({"c": "_video", "g": "_ground"}[k[0]], 1.0) if (len(k) == 7 and k[0] in "cg") else 1.0)   # video colours
-        m.diffuse_color = (min(1.0, c[0] * g), min(1.0, c[1] * g), min(1.0, c[2] * g), 1.0); m.roughness = 1.0
-        if LZHD:
-            m.use_nodes = True
-            bs = next((n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
-            if bs:
-                bs.inputs["Base Color"].default_value = m.diffuse_color
-                bs.inputs["Roughness"].default_value = 1.0
-                for nm in ("Specular IOR Level", "Specular"):
-                    if nm in bs.inputs:
-                        bs.inputs[nm].default_value = 0.0
-                if k == "lamp" and "Emission Color" in bs.inputs:          # light-source stand-ins glow a little
-                    bs.inputs["Emission Color"].default_value = m.diffuse_color
-                    bs.inputs["Emission Strength"].default_value = 1.5
+        m.diffuse_color = (c[0], c[1], c[2], 1.0); m.roughness = 1.0
         mats[k] = m
-    if LZHD:
-        lzhd_lighting(bpy, scn)
     base_exposure = float(scn.view_settings.exposure)
     exposure_stops = (DATA.get('source_exposure') or {}).get('stops', [])
     if exposure_stops and len(exposure_stops) != DATA['frames']:
@@ -399,14 +254,6 @@ def build_blender():
                         o.keyframe_insert("hide_render", frame=fr + 1); o.keyframe_insert("hide_viewport", frame=fr + 1)
                     prev = v
 
-    cp = coll("Props_Interactive")
-    for p in DATA.get("props", []):
-        ob = mesh_obj(p["name"], p["v"], p["f"], p["colour"], cp, p.get("smooth", False))
-        for fr in range(DATA["frames"]):
-            loc, rot, sc = prop_pose(p, fr)
-            ob.location = loc; ob.rotation_euler = [math.radians(a) for a in rot]; ob.scale = sc
-            ob.keyframe_insert("location", frame=fr + 1); ob.keyframe_insert("rotation_euler", frame=fr + 1); ob.keyframe_insert("scale", frame=fr + 1)
-
     cam_d = bpy.data.cameras.new("Camera"); cam_d.lens = DATA["lens"]; cam_d.sensor_width = DATA["sensor"]; cam_d.sensor_fit = "HORIZONTAL"
     cam_d.clip_start = 0.1; cam_d.clip_end = 20000
     cam = bpy.data.objects.new("Camera", cam_d); coll("Camera").objects.link(cam); scn.camera = cam
@@ -449,15 +296,6 @@ def build_blender():
     except Exception as e:                                  # the package step reports a missing scene.json
         import traceback; traceback.print_exc()
     scn.render.filepath = rel_out
-    if "still" in ARGS:                                   # one preview frame for the AI edit page
-        fr = int(ARGS[ARGS.index("still") + 1])
-        scn.frame_set(fr)
-        scn.render.resolution_percentage = 50
-        out = os.path.join(WORK_DIR, "still.jpg")
-        scn.render.filepath = out
-        bpy.ops.render.render(write_still=True)
-        scn.render.resolution_percentage = 100
-        print("still", fr, out)
     if "render" in ARGS:
         bpy.ops.render.render(animation=True)
         n = len([f for f in os.listdir(os.path.join(WORK_DIR, "render")) if f.lower().endswith((".png", ".jpg"))])

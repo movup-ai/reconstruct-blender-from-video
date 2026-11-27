@@ -18,7 +18,7 @@ in [MODEL_FLOW.md](MODEL_FLOW.md).
 | `models\` | Model weights (see MODEL_FLOW.md); `trt_cache\` TensorRT engines | no |
 | `third_party\` | MoGe, SAM 3 and SAM 3D Body source code | no |
 | `SOURCE\` | Input clips | no |
-| `output\` | Per clip: tracked people (`pose.json`, `sam3_masks.npz`, `tracking_report.json`, `thumbs\P<n>.jpg` made by the app, `tracking_backups\`) | no |
+| `output\` | Per clip: tracked people (`pose.json`, `sam3_masks.npz`, `tracking_report.json`, `thumbs\P<n>.jpg` made by the app) | no |
 | `Work_auto\` | Per clip: scene, saved depth, previews, renders, reports, job logs | no |
 | `SUBMIT\` | Finished packages `<clip>\` and `<clip>.zip` | no |
 | `logs\` | App log | no |
@@ -41,13 +41,13 @@ in [MODEL_FLOW.md](MODEL_FLOW.md).
 | `metric_scene.py`, `metric_observe.py` | MoGe depth (cached) + Mask2Former's floor / wall / ceiling pixels: gravity, world yaw, camera height, body-proxy scale |
 | `sam3d_body.py` | SAM 3D Body worker, mesh raster, depth calibration, metric placement |
 | `body_constraints.py`, `fit_people.py`, `motion_prior.py` | Character fit to the joints with SAM 3D Body priors (motion prior opt-in) |
-| `rig.py` | numpy copy of the Blender character rig (`sample` mesh; `classic` box mannequin as the fallback) |
+| `rig.py` | numpy copy of the Blender character rig (the `sample` mesh) |
 | `quality.py` | Junk-track filter, quality numbers, half-body floor shift, human alignment numbers |
 | `validation.py`, `dependencies.py` | Content digests and cached reports |
 | `source_exposure.py` | Optional relative brightness matching (config `source_exposure`, off by default) |
 | `colour_card.py` | The colour card applied before every render |
 | `camera_model.py` | The scene_data.json camera as a pinhole camera (quality, colour card, compare) |
-| `blender_build.py`, `scene_export.py`, `render_settings.py` | Blender build and render (Workbench default), `scene.json` export |
+| `blender_build.py`, `scene_export.py` | Blender build and Workbench render, `scene.json` export |
 | `package.py` | v2.1 package and zip, package names |
 | `profiling.py`, `gpu_lease.py` | Step timings, the shared GPU lease |
 | `compare.py` | Tool: film next to the render for chosen frames |
@@ -59,7 +59,8 @@ geometry_protection, build_env, props, describe, claude_set, held_objects, prop_
 `metric_scene.capture / plane_proposals`, most of `scene_depth` (the depth set).
 Human edits: `limb_depth, track_edit, tracks_info, ground_feet`, `check_template.html`, the review / AI / brief app
 modules. L3 and audit: `l3_blender, temporal_refine, build_l3_asset, previs_validate, frame_review, audit,
-multiview_check, lzhd_review, render_lzhd`, `assets\l3\`, `docs\ai_skill3.1\`. Old tools: `redo_clip, task_pack,
+multiview_check, lzhd_review, render_lzhd`, the Eevee / LZHD lighting (`render_settings`), the `classic` rig, moving
+props, the upload and rescan routes, tracking backups, `assets\l3\`, `docs\ai_skill3.1\`. Old tools: `redo_clip, task_pack,
 deliver, foot_gaps, jerk_check, all_frames, extract_human_master, dump_human_master`. The Depth Anything 3 camera
 backend (`da3_camera, da3_infer`, `requirements-da3.txt`). Grounding DINO, CLIP and the Anthropic package are no longer
 installed; their model folders can be deleted by hand.

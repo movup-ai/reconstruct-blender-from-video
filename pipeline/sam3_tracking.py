@@ -4,15 +4,11 @@ SAM 3 runs in its isolated Python process before the ONNX pose model is loaded.
 Masks are packed CPU arrays; identity never depends on the ordering of detections.
 """
 import collections
-import datetime
 import glob
-import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
-import uuid
 
 import cv2
 import numpy as np
@@ -131,54 +127,18 @@ def run_masks(frames, y0, y1, shots, out, c, fps=30.):
     return bundle
 
 
-def archive_previous(out):
-    """Preserve old ID-specific edits before publishing a newly tracked clip."""
-    if not os.path.isfile(os.path.join(out,'pose.json')): return None
-    backup = os.path.join(out,'tracking_backups',datetime.datetime.now().strftime('%Y%m%d_%H%M%S')+'_'+uuid.uuid4().hex[:6])
-    os.makedirs(backup)
-    paths = [os.path.join(out,name) for name in ('pose.json','pose_raw.json','check.html','review.json','ai.json',
-                                               'hints.json','sam3_masks.npz','tracking_report.json')]
-    paths += glob.glob(os.path.join(out,'checked*.json'))
-    for path in paths:
-        if os.path.isfile(path): shutil.copy2(path,backup)
-    if os.path.isdir(os.path.join(out,'review')):
-        shutil.copytree(os.path.join(out,'review'),os.path.join(backup,'review'))
-    return backup
-
-
 def publish(staged, out):
+    """move a finished tracking (pose.json, the SAM 3 masks and the report) from the staging folder into the marks
+    folder; an incomplete one raises and leaves the previous tracking as it was"""
     if not os.path.isfile(os.path.join(staged,'pose.json')):
         raise RuntimeError('Incomplete tracking output; previous marks preserved')
     new_pose = jload(os.path.join(staged,'pose.json'))
     if new_pose.get('tracker_backend')=='sam3' and not os.path.isfile(os.path.join(staged,'sam3_masks.npz')):
         raise RuntimeError('SAM 3 masks missing; previous marks preserved')
-    backup = archive_previous(out)
-    # Remove only annotations referring to the previous IDs, after successful inference.
-    review = os.path.join(out,'review.json')
-    if os.path.isfile(review):
-        values = jload(review)
-        values.update(people={},confirmed=False,auto=False,source='tracking changed; review new person IDs')
-        jsave(review,values)
-    for path in glob.glob(os.path.join(out,'checked*.json')) + [os.path.join(out,n) for n in ('ai.json','pose_raw.json')]:
-        if os.path.isfile(path): os.remove(path)
-    hints = os.path.join(out,'hints.json')
-    if os.path.isfile(hints):
-        values = jload(hints)
-        for key in ('people','tracks','scene_justifications'): values.pop(key,None)
-        jsave(hints,values)
-    # the joint editor's files of earlier builds (kept in the backup): the run has no editor
-    if backup and os.path.isfile(os.path.join(out,'check.html')): os.remove(os.path.join(out,'check.html'))
-    if backup and os.path.isdir(os.path.join(out,'review')): shutil.rmtree(os.path.join(out,'review'))
     for name in ('sam3_masks.npz','tracking_report.json','pose.json'):
         source,target = os.path.join(staged,name),os.path.join(out,name)
         if os.path.isfile(source): os.replace(source,target)
         elif os.path.isfile(target) and name in ('sam3_masks.npz','tracking_report.json'): os.remove(target)
-    if backup:
-        report = os.path.join(out,'tracking_report.json')
-        values = jload(report) if os.path.isfile(report) else {}
-        values['previous_tracking_backup'] = backup
-        jsave(report,values)
-    return backup
 
 
 class FrameFolder:

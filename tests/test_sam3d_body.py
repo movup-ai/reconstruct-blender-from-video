@@ -3,7 +3,6 @@ import os
 import sys
 import tempfile
 import unittest
-import types
 from unittest.mock import patch
 
 import numpy as np

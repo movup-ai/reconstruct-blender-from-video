@@ -6,7 +6,6 @@ import json
 import os
 import tempfile
 import time
-from contextlib import contextmanager
 
 _active = contextvars.ContextVar("clip_profile", default=None)
 
@@ -23,19 +22,6 @@ def counter(name, count=1):
     if profile is not None:profile.setdefault('counters',{})[name]=profile.get('counters',{}).get(name,0)+count
 
 
-@contextmanager
-def recording(path=None):
-    profile={'stages':{},'scope':'worker; nested timings are not additive'}
-    token=_active.set(profile);started=time.perf_counter()
-    try:yield profile
-    finally:
-        profile['total_seconds']=time.perf_counter()-started;_active.reset(token)
-        if path:
-            os.makedirs(os.path.dirname(path),exist_ok=True)
-            from common import jsave
-            jsave(path,profile)
-
-
 def stage(name):
     def decorate(function):
         @functools.wraps(function)
@@ -44,11 +30,7 @@ def stage(name):
             try:
                 return function(*args, **kwargs)
             finally:
-                profile = _active.get()
-                if profile is not None:
-                    row = profile["stages"].setdefault(name, {"calls": 0, "seconds": 0.0})
-                    row["calls"] += 1
-                    row["seconds"] += time.perf_counter() - started
+                add_seconds(name, time.perf_counter() - started)
         return measured
     return decorate
 

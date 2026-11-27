@@ -119,9 +119,7 @@ def process(path, out_root, args, marker):
     os.makedirs(out, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out, prefix='tracking_pending_') as staged:
         _generate_marks(path, staged, args, marker, settings)
-        backup = publish(staged, out)
-        if backup:
-            log('  previous tracking and person edits backed up: ' + backup)
+        publish(staged, out)
         log('  updated tracking marks published: ' + out)
 
 

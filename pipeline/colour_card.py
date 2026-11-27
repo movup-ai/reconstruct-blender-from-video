@@ -201,12 +201,6 @@ def apply(data, log=print):
             meshes[i]['colour'] = role                                 # background (the floor): grey #B8B8B8
             meshes[i]['semantic_role'] = role
         count[role] = count.get(role, 0) + 1
-    props = data.get("props") or []
-    for key, idx in _groups(props).items():
-        role = norm_role(props[idx[0]].get("role")) or "near"           # a moving prop is moved by people
-        for i in idx:
-            props[i]["colour"] = role
-        count[role] = count.get(role, 0) + 1
     data["colour_card"] = True
     if log:
         log("  colour card: " + ", ".join("%s %d" % (ROLE_NAMES.get(k, k), v) for k, v in sorted(count.items())))

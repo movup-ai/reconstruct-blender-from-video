@@ -1,5 +1,4 @@
 """Regressions for partial-body placement, uncertain arms and delivery alignment."""
-import copy
 import os
 import pathlib
 import sys

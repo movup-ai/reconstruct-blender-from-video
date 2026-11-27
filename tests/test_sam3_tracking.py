@@ -1,5 +1,4 @@
 """Regressions for persistent mask IDs, isolated poses and safe tracking replacement."""
-import json
 import os
 import pathlib
 import sys
@@ -136,46 +135,31 @@ class PersistentIdentityTests(unittest.TestCase):
 class ReplacementTests(unittest.TestCase):
     def prepare(self,tmp):
         old=os.path.join(tmp,'old'); staged=os.path.join(tmp,'new')
-        for folder in (old,staged): os.makedirs(os.path.join(folder,'review'))
+        for folder in (old,staged): os.makedirs(folder)
         jsave(os.path.join(old,'pose.json'),{'tracker_backend':'geometry','people':[{'id':1}]})
-        jsave(os.path.join(old,'checked.json'),{'people':{'1':{'0':'manual edit'}}})
-        jsave(os.path.join(old,'review.json'),{'confirmed':True,'people':{'1':{'role':'main'}},'camera':{'type':'static'}})
-        jsave(os.path.join(old,'hints.json'),{'people':{'1':{'metric_scale':1.2}},'camera':{'height':2.}})
-        jsave(os.path.join(old,'ai.json'),{'people':{'1':{}}})
         jsave(os.path.join(staged,'pose.json'),{'tracker_backend':'sam3','people':[{'id':2,'sam3_id':7}]})
         jsave(os.path.join(staged,'tracking_report.json'),{'backend':'sam3'})
-        pathlib.Path(staged,'check.html').write_text('new editor',encoding='utf-8')
         pathlib.Path(staged,'sam3_masks.npz').write_bytes(b'new masks')
         return old,staged
 
-    def test_publish_preserves_edits_in_backup_and_resets_old_id_links(self):
+    def test_publish_replaces_the_tracking(self):
         with tempfile.TemporaryDirectory() as tmp:
-            old,staged=self.prepare(tmp); backup=SAM.publish(staged,old)
-            self.assertTrue(os.path.isfile(os.path.join(backup,'checked.json')))
-            self.assertEqual(jload(os.path.join(backup,'review.json'))['people']['1']['role'],'main')
-            self.assertFalse(os.path.exists(os.path.join(old,'checked.json')))
-            review=jload(os.path.join(old,'review.json'))
-            self.assertFalse(review['confirmed']); self.assertEqual(review['people'],{})
-            self.assertEqual(review['camera'],{'type':'static'})
-            self.assertEqual(jload(os.path.join(old,'hints.json')),{'camera':{'height':2.}})
+            old,staged=self.prepare(tmp); SAM.publish(staged,old)
             self.assertEqual(jload(os.path.join(old,'pose.json'))['tracker_backend'],'sam3')
+            self.assertEqual(pathlib.Path(old,'sam3_masks.npz').read_bytes(),b'new masks')
+            self.assertEqual(jload(os.path.join(old,'tracking_report.json')),{'backend':'sam3'})
 
-    def test_failed_sam_inference_preserves_previous_tracking_and_annotations(self):
+    def test_failed_sam_inference_preserves_previous_tracking(self):
         with tempfile.TemporaryDirectory() as tmp:
             old,staged=self.prepare(tmp)
             path=os.path.join(tmp,'old.mp4')
             args=types.SimpleNamespace(base=None,force=True)
             old_pose=pathlib.Path(old,'pose.json').read_bytes()
             frames=[np.full((20,40,3),200,np.uint8)]*4
-            with patch.object(automark,'cfg',return_value={'tracker_backend':'sam3'}), \
-                 patch.object(automark,'read_frames',return_value=(frames,30.)), \
-                 patch.object(SAM,'run_masks',side_effect=RuntimeError('GPU failure')):
+            with patch.object(automark,'cfg',return_value={'tracker_backend':'sam3'}),                  patch.object(automark,'read_frames',return_value=(frames,30.)),                  patch.object(SAM,'run_masks',side_effect=RuntimeError('GPU failure')):
                 with self.assertRaisesRegex(RuntimeError,'GPU failure'):
                     automark.process(path,tmp,args,None)
             self.assertEqual(pathlib.Path(old,'pose.json').read_bytes(),old_pose)
-            self.assertTrue(jload(os.path.join(old,'review.json'))['confirmed'])
-            self.assertTrue(os.path.exists(os.path.join(old,'checked.json')))
-            self.assertFalse(os.path.exists(os.path.join(old,'tracking_backups')))
 
     def test_missing_checkpoint_fails_before_subprocess(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(SAM.subprocess,'run') as run:
@@ -183,14 +167,12 @@ class ReplacementTests(unittest.TestCase):
                 SAM.run_masks([np.zeros((20,40,3),np.uint8)],0,20,[(0,1)],tmp,{'sam3_checkpoint':os.path.join(tmp,'missing.pt')})
             run.assert_not_called()
 
-    def test_incomplete_staged_tracking_cannot_reset_previous_edits(self):
+    def test_incomplete_staged_tracking_keeps_the_previous_one(self):
         with tempfile.TemporaryDirectory() as tmp:
             old,staged=self.prepare(tmp)
             os.remove(os.path.join(staged,'pose.json'))
             with self.assertRaisesRegex(RuntimeError,'Incomplete tracking output'): SAM.publish(staged,old)
-            self.assertTrue(jload(os.path.join(old,'review.json'))['confirmed'])
-            self.assertTrue(os.path.isfile(os.path.join(old,'checked.json')))
-            self.assertFalse(os.path.isdir(os.path.join(old,'tracking_backups')))
+            self.assertEqual(jload(os.path.join(old,'pose.json'))['tracker_backend'],'geometry')
 
 
 if __name__=='__main__': unittest.main()

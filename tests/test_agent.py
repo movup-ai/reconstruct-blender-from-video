@@ -674,33 +674,6 @@ class TestApi(unittest.TestCase):
         self.assertEqual(self.post("/api/settings", {"parallel": 99})[0], 400)
         self.assertEqual(self.post("/api/settings", {"autopilot": "full"})[0], 400)
 
-    def upload(self, film, name, data):
-        req = urllib.request.Request("http://127.0.0.1:%d/api/upload?film=%s&name=%s" % (
-            self.port, urllib.request.quote(film), urllib.request.quote(name)), data=data, method="POST")
-        try:
-            with self._open(req) as r:
-                return r.status, json.loads(r.read())
-        except urllib.error.HTTPError as e:
-            return e.code, json.loads(e.read() or b"{}")
-
-    def test_upload(self):
-        p = os.path.join(self.d, "up.mp4")
-        make_video(p, n=12)
-        with open(p, "rb") as fh:
-            data = fh.read()
-        code, d = self.upload("\u65b0\u7247Test", "clip A.mp4", data)
-        self.assertEqual(code, 200, d)
-        self.assertTrue(os.path.exists(os.path.join(self.d, "src", "\u65b0\u7247Test", "clip A.mp4")))
-        self.assertEqual(d["clip"]["film"], "\u65b0\u7247Test")
-        self.assertIsNone(self.app.store.latest_for(d["clip"]["id"]), "paused: an upload waits for Start")
-        code, d = self.upload("\u65b0\u7247Test", "clip A.mp4", data)
-        self.assertEqual(d["file"], "clip A (2).mp4", "never overwrites an existing clip")
-        self.assertEqual(self.upload("\u65b0\u7247Test", "notes.txt", b"x")[0], 400)
-        self.assertEqual(self.upload("..\\evil", "a.mp4", data)[0], 400)
-        self.assertEqual(self.upload("", "a.mp4", data)[0], 400)
-        shutil.rmtree(os.path.join(self.d, "src", "\u65b0\u7247Test"), ignore_errors=True)
-        self.ws.lib.rescan()
-
     def test_settings_have_no_secrets(self):
         code, body, _ = self.get("/api/settings")
         d = json.loads(body)

@@ -123,7 +123,7 @@ class RunTests(unittest.TestCase):
         self.assertEqual(rep["status"], "ok"); self.assertEqual(rep["package_check"], "ok")
         data = jload(os.path.join(self.work, "scene_data.json"))
         self.assertEqual([m["name"] for m in data["meshes"]], ["ground", "chair_1"], "the floor and the placed objects")
-        self.assertEqual(data["props"], [])
+        self.assertNotIn("props", data, "no moving props")
         self.assertEqual(data["meshes"][0]["colour"], "bg"); self.assertEqual(data["palette"]["bg"], [184, 184, 184])
         self.assertEqual(data["chars"]["P1"]["colour"], "red"); self.assertEqual(data["palette"]["red"], CC.CARD["red"])
         self.assertEqual(data["palette"]["marker"], [255, 255, 255])

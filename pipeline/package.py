@@ -32,11 +32,6 @@ def clear_reconstruction(rec):
             shutil.rmtree(p)
 
 SUBDIRS = ("comparison", "meta", "model_3d", "target", "white_model")
-META_KEYS = ["source_video_id", "source_video_name", "source_video_desc", "source_video_duration", "source_video_resolution",
-             "source_video_fps", "source_video_format", "source_video_video_path", "source_video_origin", "pattern_video_id",
-             "pattern_video_name", "pattern_video_desc", "pattern_video_duration", "pattern_video_resolution", "pattern_video_fps",
-             "pattern_video_format", "pattern_video_video_path", "pattern_video_origin", "comparison_video_path", "production_type",
-             "scenario", "video_type", "ext_json"]
 
 
 def probe(ff, path):
@@ -362,13 +357,6 @@ def register_names(names, c=None):
 def canvas(W, H):
     """v2.1 1080P canvas: 1920x1080, or 1080x1920 for a vertical source"""
     return (1080, 1920) if H > W else (1920, 1080)
-
-
-def fit_even(w, h, bw, bh):
-    """w x h scaled to fit inside bw x bh, even sizes"""
-    f = min(bw / float(w), bh / float(h))
-    a, b = int(round(w * f)), int(round(h * f))
-    return a - a % 2, b - b % 2
 
 
 def cover_even(w, h, bw, bh):

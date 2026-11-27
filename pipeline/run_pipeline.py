@@ -130,7 +130,7 @@ def preview(frames, y0, world, chars, people, meshes, path, n=6):
         for kind, ch in chars.items():
             if not ch["visible"][f]:
                 continue
-            rig = Rig(ch["height"], ch.get("style", "classic"))
+            rig = Rig(ch["height"], ch.get("style", "sample"))
             P = rig.coco_points(rig.fk(*keys_at(ch, f)))
             uv, _ = world.project(P, f)
             colr = tuple(int(v) for v in PALETTE[ch["colour"]][::-1])
@@ -390,8 +390,8 @@ def run_clip(video, c, args):
     data = {"name": name, "package_name": pkg.package_name(name, c), "submit_dir": os.path.join(c["submit_root"], name), "work_dir": work,
             "res": [W, Hp], "fps": float(fps), "frames": N, "render_scale": float(c.get("out_width", 3840)) / W,
             "lens": c["lens_mm"], "sensor": 36.0, "cam": cam_all, "zoom": zoom_all,
-            "palette": palette, "sky": [228, 229, 232], "exposure": 1.2, "gain": {"_video": c.get("video_gain", 2.2), "_ground": c.get("ground_gain", 3.2)},
-            "chars": chars_all, "meshes": meshes_all, "props": [], "shots": shot_rep}
+            "palette": palette, "sky": [228, 229, 232], "exposure": 1.2,
+            "chars": chars_all, "meshes": meshes_all, "shots": shot_rep}
     data['human_backend'] = 'sam3d_body'
     data['required_track_ids'] = sorted(c.get('_required_tracks', set()), key=str)
     # the objects: your models where the video shows the things they stand for (scene_objects.py)
@@ -442,8 +442,6 @@ def blender_render(c, work, dp, N, extra=("render",)):
         if os.path.normcase(os.path.abspath(render_data.get(key,'')))!=os.path.normcase(os.path.abspath(path)):
             raise RuntimeError('Scene %s does not match this render workspace; refresh its output paths before rendering.'%key)
     d_ = jload(dp)
-    from render_settings import engine as render_engine
-    d_['render_engine']=render_engine(c,d_)
     if not c.get('source_exposure',False):d_.pop('source_exposure',None)
     elif not d_.get('source_exposure'):
         import source_exposure
@@ -492,7 +490,7 @@ def retime_pulldown(data, video, c):
     """Even motion after the 3:2 pulldown removal.  A 30 fps clip made from 24 fps film repeats every 5th frame; the
     package drops those repeats from the film AND the render.  The fit is smoothed on the 30 fps timeline, so the
     render moves on the repeated frames too, and dropping them left a double step every 4th output frame (a 6 Hz
-    twitch).  Here the animation (people, camera, props) is resampled so the kept frames are evenly spaced in time and
+    twitch).  Here the animation (people, camera) is resampled so the kept frames are evenly spaced in time and
     each dropped frame repeats its predecessor.  Marks data["pulldown_retimed"]; runs once per fit."""
     if data.get("pulldown_retimed"):
         return 0
@@ -528,9 +526,6 @@ def retime_pulldown(data, video, c):
         data["zoom"] = rs(data["zoom"])
     if data.get('source_exposure'):
         data['source_exposure']['stops'] = rs(data['source_exposure']['stops'])
-    for p in data.get("props", []):
-        if p.get("keys"):
-            p["keys"] = rs(p["keys"])
     data["pulldown_retimed"] = True
     log("  pulldown: animation re-timed onto the %d film frames (%d repeats)" % (len(keep), len(drops)))
     return len(drops)
@@ -541,7 +536,7 @@ def render_and_pack(name, video, work, c):
     if not os.path.exists(dp):
         raise RuntimeError("no scene yet - run this clip first")
     data = jload(dp)
-    old = sorted(k for k, ch in data.get("chars", {}).items() if ch.get("style", "sample") not in ("sample", "classic"))
+    old = sorted(k for k, ch in data.get("chars", {}).items() if ch.get("style", "sample") != "sample")
     if old:
         raise RuntimeError("this scene was built with a removed character rig (%s) - run the clip again" % ", ".join(old))
     data["submit_dir"] = os.path.join(c["submit_root"], name); data["work_dir"] = work

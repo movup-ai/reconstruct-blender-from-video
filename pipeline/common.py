@@ -16,7 +16,6 @@ DEFAULT_CFG = {
     "person_height": 1.72,
     "character_style": "sample",             # the client's sample character mesh (the only rig)
     "source_exposure": False,                 # optional relative brightness matching
-    "render_engine": "workbench",             # Workbench (default); eevee only when set in config.json
     "out_width": 3840,                       # white model / comparison width, like the client sample (3840 x source aspect)
     "out_fps": 24,
     "video_bitrate": "30M",
@@ -53,7 +52,7 @@ DEFAULT_CFG = {
 RETIRED_SETTINGS = ("rtmo_model", "detect_stride", "pose3d", "previs_standard", "set_colours", "temporal_refinement",
                     "frame_review", "validation_mode", "camera_backend", "da3_model", "da3_python", "da3_max_views",
                     "da3_meters_per_unit", "scene_verify", "scene_repair", "scene_repair_limit", "protect_people",
-                    "moge_version", "moge_refine_steps")
+                    "moge_version", "moge_refine_steps", "render_engine", "video_gain", "ground_gain")
 FIXED_BACKENDS = {"tracker_backend": "sam3", "human_backend": "sam3d_body", "pose_backend": "rtmpose"}
 
 
@@ -251,12 +250,6 @@ def read_frames_at(path, idxs):
         i += 1
     close_video(cap, tmp)
     return out
-
-def box_iou(a, b):
-    """overlap of two picture boxes [x0, y0, x1, y1] (intersection over union)"""
-    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0])); iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
-    u = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - ix * iy
-    return ix * iy / u if u > 0 else 0.0
 
 def imwrite_u(path, img, q=90):
     """write a picture (also to a path with Chinese characters: encoded in memory)"""

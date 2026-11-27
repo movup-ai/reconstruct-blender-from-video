@@ -1,6 +1,5 @@
 """Reset must stop every writer before deleting outputs and timing history."""
 import json
-import os
 from pathlib import Path
 import sys
 import tempfile

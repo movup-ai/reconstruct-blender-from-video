@@ -42,7 +42,6 @@ def geometry(data, people_only=False):
     if not people_only:
         presentation={'colour','shade','layer','source_rgb','semantic_role','label'}
         value['meshes']=[{k:v for k,v in m.items() if k not in presentation} for m in data.get('meshes',[])]
-        value['props']=[{k:v for k,v in p.items() if k not in presentation} for p in data.get('props',[])]
         value['shots']=[s.get('frames') for s in data.get('shots',[])]
     return value
 
