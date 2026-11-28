@@ -6,6 +6,9 @@ import cv2
 
 AGENT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CFG_PATH = os.path.join(AGENT, "config.json")
+# torch.hub / rtmlib downloads live in the app folder (not the user's .cache), so a copied folder runs offline:
+# hub\checkpoints\ the RTMPose weights, hub\facebookresearch_dinov3_main\ the DINOv3 code SAM 3D Body builds on
+os.environ.setdefault("TORCH_HOME", os.path.join(AGENT, "models", "torch_home"))
 DEFAULT_CFG = {
     "blender_exe": "",                       # empty = search C:\\Program Files\\Blender Foundation\\*\\blender.exe
     "source_root": os.path.join(AGENT, "SOURCE"),         # clips are read from here (film folders or loose videos)

@@ -3,6 +3,11 @@ chcp 65001 >nul
 cd /d "%~dp0"
 title Blender Agent - keep this window open
 set PYTHONIOENCODING=utf-8
+set "TORCH_HOME=%~dp0models\torch_home"
+rem A copied folder (another drive or PC): point the Python environments at the Pythons bundled in downloads\python
+set "BASEPY="
+for /d %%P in ("downloads\python\cpython-3.13.*-windows-x86_64-none") do if exist "%%P\python.exe" set "BASEPY=%%P\python.exe"
+if defined BASEPY "%BASEPY%" agent\portable.py
 if not exist ".venv\Scripts\python.exe" (
   echo First start: setting up ^(one time, needs internet^)...
   call "%~dp0Setup.bat" /auto

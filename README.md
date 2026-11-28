@@ -113,6 +113,19 @@ historical folder name) with `requirements-sam3.txt` / `requirements-sam3d-body.
 its path set in Settings). Use one concurrent job on a 12 GB card. Model folders no longer used
 (`models\grounding_dino`, `models\clip`, `models\da3`, `models\mask2former_ade`, `models\moge3`) can be deleted by hand.
 
+### Moving the app to another PC (also offline)
+
+A set-up folder runs from any drive or folder, with no internet: `Start_Blender_Agent.bat` first runs
+`agent\portable.py` with the Python bundled in `downloads\python`, which points `.venv` (Python 3.13) and
+`downloads\da3-venv` (Python 3.12) at the bundled Pythons, and moves the paths in `config.json` and in SAM 3's install
+that pointed inside the old folder (the last place is kept in `downloads\app_root.txt`). The RTMPose weights and the
+DINOv3 code SAM 3D Body builds on are in `models\torch_home` (`TORCH_HOME`), not in the user's `.cache`.
+
+Copy the whole folder. Not needed on the other PC: `downloads\uv-cache`, `downloads\pipcache`, `downloads\hf`,
+`downloads\torch_home`, and `downloads\torch` / `downloads\trt` (only for building `.venv` again);
+`models\trt_cache` (made again for that card on the first clip); `Work_auto`, `SUBMIT`, `output`, `logs`,
+`data\jobs.db*`. The other PC needs an NVIDIA card with a driver for CUDA 12.6 (560 or newer) and Blender 5.x.
+
 ## Folders
 
 | Folder | Contents |

@@ -11,8 +11,11 @@ if not exist "%SystemRoot%\System32\nvcuda.dll" (
   echo then run Setup.bat again.
   goto end_fail
 )
+set "TORCH_HOME=%~dp0models\torch_home"
 set "PY="
-where py >nul 2>nul && set "PY=py -3"
+rem the Python bundled in downloads\python (copied with the app folder) first, then an installed one
+for /d %%P in ("downloads\python\cpython-3.13.*-windows-x86_64-none") do if exist "%%P\python.exe" set "PY="%%P\python.exe""
+if not defined PY (where py >nul 2>nul && set "PY=py -3")
 if not defined PY (where python >nul 2>nul && set "PY=python")
 if not defined PY (
   echo Python 3.10+ was not found. Install it from https://www.python.org/downloads/
@@ -87,7 +90,7 @@ if errorlevel 1 (
   goto end_fail
 )
 if not exist "assets\sample_character.json" (
-  echo NOTE: assets\sample_character.json is missing - characters fall back to box mannequins.
+  echo NOTE: assets\sample_character.json is missing - characters are built from simple blocks.
 )
 "%VPY%" -m agent.selftest || goto end_fail
 echo.
