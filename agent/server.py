@@ -73,7 +73,7 @@ class App:
         checks += [
             {"name": "Blender", "ok": bool(be), "detail": be or "not found - install Blender 5.x or set its path in Settings"},
             {"name": "Depth model", "ok": os.path.exists(MODEL_PATH), "detail": "models\\depth_anything_v2_small.onnx" if os.path.exists(MODEL_PATH) else "missing - run Setup.bat"},
-            {"name": "RTMPose joints", "ok": bool(glob.glob(os.path.join(os.path.expanduser("~"), ".cache", "rtmlib", "hub", "checkpoints", "rtmpose*.onnx"))), "detail": "masked joint model; run Setup.bat if missing"},
+            {"name": "RTMPose joints", "ok": bool(glob.glob(os.path.join(os.environ["TORCH_HOME"], "hub", "checkpoints", "rtmpose*.onnx"))), "detail": "masked joint model; run Setup.bat if missing"},
             {"name": "Disk space", "ok": free is None or free > 20e9, "detail": "%.0f GB free" % (free / 1e9) if free else "?"},
         ]
         checks += [{"name": name, "ok": os.path.isfile(path), "detail": path}

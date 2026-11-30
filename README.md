@@ -124,7 +124,8 @@ DINOv3 code SAM 3D Body builds on are in `models\torch_home` (`TORCH_HOME`), not
 Copy the whole folder. Not needed on the other PC: `downloads\uv-cache`, `downloads\pipcache`, `downloads\hf`,
 `downloads\torch_home`, and `downloads\torch` / `downloads\trt` (only for building `.venv` again);
 `models\trt_cache` (made again for that card on the first clip); `Work_auto`, `SUBMIT`, `output`, `logs`,
-`data\jobs.db*`. The other PC needs an NVIDIA card with a driver for CUDA 12.6 (560 or newer) and Blender 5.x.
+`data\jobs.db*`. The other PC needs an NVIDIA card with a driver for CUDA 12.6 (560 or newer), the
+Microsoft Visual C++ 2015-2022 x64 runtime (PyTorch loads `msvcp140.dll` from Windows) and Blender 5.x.
 
 ## Folders
 
