@@ -188,6 +188,24 @@ def build_blender():
         m = bpy.data.materials.get("WM_" + k) or bpy.data.materials.new("WM_" + k)
         m.diffuse_color = (c[0], c[1], c[2], 1.0); m.roughness = 1.0
         mats[k] = m
+    # the environment follows the video's light (scene_light.py): its own materials, darkened per shot; the
+    # characters keep the card colours and lamps (and the white bands) stay white
+    light = [s for s in (DATA.get("scene_light") or {}).get("shots", []) if "factor" in s]
+    def dim(rgb, f):
+        return srgb(*[c * f for c in rgb])
+    env = {}
+    for k in sorted({m["colour"] for m in DATA["meshes"]} - {"lamp", "marker"}):
+        m = bpy.data.materials.get("WM_env_" + k) or bpy.data.materials.new("WM_env_" + k)
+        m.roughness = 1.0; env[k] = m
+    keyed = len({s["factor"] for s in light}) > 1
+    for s in (light or [{"frames": [0, 0], "factor": 1.0}]):
+        f = float(s["factor"])
+        for fr in ((s["frames"][0] + 1, s["frames"][1] + 1) if keyed else (None,)):
+            for k, m in env.items():
+                m.diffuse_color = dim(DATA["palette"][k], f)
+                if fr: m.keyframe_insert("diffuse_color", frame=fr)
+            scn.world.color = tuple(c / (2.0 ** EXPOSURE) for c in dim(DATA.get("sky", [228, 229, 232]), f)[:3])
+            if fr: scn.world.keyframe_insert("color", frame=fr)
     base_exposure = float(scn.view_settings.exposure)
     exposure_stops = (DATA.get('source_exposure') or {}).get('stops', [])
     if exposure_stops and len(exposure_stops) != DATA['frames']:
@@ -201,9 +219,9 @@ def build_blender():
         if c.name not in scn.collection.children: scn.collection.children.link(c)
         return c
 
-    def mesh_obj(name, v, f, colour, col, smooth=False, marks=None):
+    def mesh_obj(name, v, f, colour, col, smooth=False, marks=None, pick=None):
         me = bpy.data.meshes.new(name); me.from_pydata([tuple(p) for p in v], [], [tuple(x) for x in f]); me.update()
-        me.materials.append(mats[colour])
+        me.materials.append((pick or mats)[colour])
         if marks:
             me.materials.append(mats["marker"])
             for idx in marks: me.polygons[idx].material_index = 1
@@ -214,7 +232,7 @@ def build_blender():
     cs = coll("Set_Background")
     shot_range = {int(s["shot"]): s["frames"] for s in DATA.get("shots") or []}
     for name, v, f, colour, layer, smooth in set_pieces():
-        ob = mesh_obj(name, v, f, colour, cs, smooth)
+        ob = mesh_obj(name, v, f, colour, cs, smooth, pick=dict(mats, **env))
         m = re.search(r"_s(\d+)(?:_|$)", name)
         if len(shot_range) > 1 and m and int(m.group(1)) in shot_range:      # each shot's set only in its own frames:
             a, b = shot_range[int(m.group(1))]                                # a big ground / far hill must not show in another shot

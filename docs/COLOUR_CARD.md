@@ -27,6 +27,13 @@ rendered in other colours. Colours are never sampled from the source video.
 - **Marks**: the eye and chest bands are pure white.
 - **Floor**: one ground disc per shot, background: grey `#B8B8B8`.
 
+## Dark videos
+
+`pipeline/scene_light.py` measures each shot's brightness outside the people. A dark shot multiplies the environment's
+card colours (sRGB) by a factor (key / 0.40, between 0.25 and 1): the floor, the sky and every placed object except
+light sources, in Blender materials `WM_env_<role>` keyed per shot. Characters, the white bands and lamps (`#F5F5F5`)
+always keep the card. A bright shot keeps factor 1. `config.json` `"scene_light": false` switches it off.
+
 ## Objects
 
 Each placed object (`kind` / `label` = its model's type, e.g. `chair`) gets its role from these rules; a `"role"` in

@@ -45,6 +45,7 @@ in [MODEL_FLOW.md](MODEL_FLOW.md).
 | `quality.py` | Junk-track filter, quality numbers (shake and lag against the video), half-body floor shift, human alignment numbers |
 | `real_people.py` | Leaves out tracks that are not real people (statues, pictures, screens, mirrors, blobs) from Mask2Former's names |
 | `validation.py`, `dependencies.py` | Content digests and cached reports |
+| `scene_light.py` | Each shot's brightness outside the people; darkens the environment (not characters or lamps) in dark videos |
 | `source_exposure.py` | Optional relative brightness matching (config `source_exposure`, off by default) |
 | `colour_card.py` | The colour card applied before every render |
 | `camera_model.py` | The scene_data.json camera as a pinhole camera (quality, colour card, compare) |

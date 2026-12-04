@@ -19,6 +19,7 @@ DEFAULT_CFG = {
     "person_height": 1.72,
     "character_style": "sample",             # the client's sample character mesh (the only rig)
     "source_exposure": False,                 # optional relative brightness matching
+    "scene_light": True,                     # a dark video darkens the environment (floor, sky, objects; scene_light.py)
     "out_width": 3840,                       # white model / comparison width, like the client sample (3840 x source aspect)
     "out_fps": 24,
     "video_bitrate": "30M",

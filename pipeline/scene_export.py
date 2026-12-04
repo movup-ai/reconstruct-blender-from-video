@@ -119,6 +119,11 @@ def export(bpy, path, blend_name, data=None):
         if stops:
             base = scn.view_settings.exposure - stops[0]
             out['scene']['render']['exposure_per_frame'] = [_r(base+s) for s in stops]
+        if data.get('scene_light'):                          # the environment darkened to the video's light, per shot
+            out['scene']['environment_light'] = {
+                'shots': [{'frames': [s['frames'][0] + 1, s['frames'][1] + 1], 'factor': s['factor']}
+                          for s in data['scene_light'].get('shots', [])],
+                'note': "WM_env_* materials (floor, sky, objects) = card colour x factor in sRGB; characters and lamps keep the card"}
         for kind, c in (data.get("chars") or {}).items():
             objs = [o['name'] for o in out['objects'] if o['name'].startswith(kind + "_")]
             out["characters"].append({

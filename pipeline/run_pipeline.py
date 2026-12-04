@@ -404,6 +404,8 @@ def run_clip(video, c, args):
     warns += owarns
     import source_exposure                                 # opt-in (config source_exposure), off by default
     source_exposure.attach(data,video,work,c,pose,{'y0':y0,'Hpic':Hp,'fps':fps},frames)
+    import scene_light                                     # a dark video gives a dark environment (config scene_light)
+    scene_light.attach(data, video, work, c, pose, {'y0': y0, 'Hpic': Hp}, frames, log)
     dp = os.path.join(work, "scene_data.json"); jsave(dp, data)
     if not chars_all:
         warns.append("no people found")
@@ -560,6 +562,9 @@ def render_and_pack(name, video, work, c):
         pal[k] = PALETTE[k]
     import source_exposure
     source_exposure.attach(data,video,work,c)
+    import scene_light                                                          # older fits: measured now
+    if c.get("scene_light", True) is False or not data.get("scene_light"):
+        scene_light.attach(data, video, work, c, log=log)
     if c.get("pulldown_retime", False):                                         # opt-in: even motion after pulldown removal
         retime_pulldown(data, video, c)
     jsave(dp, data)

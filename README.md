@@ -85,7 +85,12 @@ Exit code 0 = done (or skipped: the zip exists and `--force` was not given), 1 =
 8. `scene_data.json`, `camera.json`, `clip_info.json`, `preview.jpg`, the quality numbers (`quality.measure`) and the
    human alignment numbers (`human_alignment.json`) are written. Alignment problems are warnings in `report.json`;
    they never stop a clip.
-9. **Blender**: the colour card is applied (a failure fails the clip), Blender builds `model_3d\<package>.blend`
+9. **Scene light** (`scene_light.py`): each shot's brightness outside the people (median of a dozen frames) gives
+   the environment a factor: a shot as bright as an evenly lit room keeps the card colours, a darker one darkens the
+   floor, the sky and the placed objects in proportion (down to x0.25, never black). Characters keep their card
+   colours and lamps stay white. `scene_data.json` "scene_light" (and `Work_auto\<clip>\scene_light.json`) has the
+   numbers; `"scene_light": false` switches it off.
+   **Blender**: the colour card is applied (a failure fails the clip), Blender builds `model_3d\<package>.blend`
    (camera with its lens keyed when it zooms, Workbench render) and renders the frames (`blender_build.py`).
 10. **Package**: v2.1 layout (`package.py`): the white model fills and centre-crops the 1920×1080 canvas (1080×1920
    for a vertical source), the comparison stacks source over white model at 1920×2160 (2160×1920 side by side for a
@@ -101,7 +106,8 @@ observation, SAM 3D Body, people fit, objects, Blender, encoding and package, pa
 
 Every video follows the colour card ([docs/COLOUR_CARD.md](docs/COLOUR_CARD.md), `pipeline\colour_card.py`):
 characters red, blue, green, yellow, the largest and longest-seen person first (5th on: cyan, magenta, teal, olive); the eye and chest bands
-white; the floor grey `#B8B8B8`.
+white; the floor grey `#B8B8B8`. In a dark video the environment (floor, sky, objects; not the characters, not the
+lamps) is darkened to the video's light (`scene_light.py`).
 
 ## Setup
 
