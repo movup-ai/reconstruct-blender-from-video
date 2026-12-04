@@ -240,6 +240,15 @@ def read_frames(path):
     close_video(cap, tmp)
     return out, fps
 
+def video_sig(path):
+    """sha256 of the video file (what a cache measured from it is made from)"""
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for block in iter(lambda: fh.read(4 * 1024 * 1024), b""):
+            h.update(block)
+    return h.hexdigest()
+
 def read_frames_at(path, idxs):
     """only the frames asked for {index: BGR} (much less memory than read_frames), read in order (exact frames);
     works with Chinese paths"""

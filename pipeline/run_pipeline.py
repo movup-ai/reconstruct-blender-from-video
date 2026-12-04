@@ -89,7 +89,7 @@ def find_marks(video, c, device):
     d = marks_dir(video, c)
     from sam3_tracking import needs_tracking
     old = jload(os.path.join(d,'pose.json')) if os.path.isfile(os.path.join(d,'pose.json')) else None
-    changed = old is not None and needs_tracking(old,c)
+    changed = old is not None and (needs_tracking(old,c) or marks_video_changed(old, d, video))
     missing_masks = old is not None and old.get('tracker_backend')=='sam3' and not os.path.isfile(os.path.join(d,'sam3_masks.npz'))
     if old is None or changed or missing_masks:
         log("  measuring SAM 3 person tracks ...")
@@ -98,7 +98,24 @@ def find_marks(video, c, device):
         if c.get("source_root") and os.path.abspath(video).lower().startswith(os.path.abspath(c["source_root"]).lower()):
             cmd += ["--base", c["source_root"]]
         subprocess.run(cmd, check=True)
+    if not os.path.isfile(os.path.join(d, "video.json")) or old is None or changed or missing_masks:
+        jsave(os.path.join(d, "video.json"), {"sha256": video_sig(video)})    # the video these marks were measured on
     return os.path.join(d, "pose.json")
+
+def marks_video_changed(pose, d, video):
+    """the marks were measured on another video (the source was replaced under the same name).  Marks from before
+    video.json existed: a different frame count means another video"""
+    sp = os.path.join(d, "video.json")
+    if os.path.isfile(sp):
+        changed = (jload(sp) or {}).get("sha256") != video_sig(video)
+    else:
+        cap, tmp = open_video(video)
+        n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        close_video(cap, tmp)
+        changed = n > 0 and int(pose.get("frames") or 0) != n
+    if changed:
+        log("  the video changed since its marks were measured: tracking it again")
+    return changed
 
 def keys_at(ch, f):
     r = ch["root"][f]

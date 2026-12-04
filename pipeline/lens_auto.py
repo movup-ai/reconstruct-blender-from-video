@@ -101,7 +101,10 @@ def clip_lens(frames, y0, Hp, shots, work=None, c=None):
     if why:
         return None, {"why": why}
     idx = sample_frames(shots)
-    key = {"v": VERSION, "moge": "v2", "frames": idx, "size": [int(frames[0].shape[1]), int(Hp)], "y0": int(y0)}
+    import hashlib
+    pix = hashlib.sha256(b"".join(frames[f][y0:y0 + Hp:8, ::8].tobytes() for v in idx for f in v)).hexdigest()
+    key = {"v": VERSION, "moge": "v2", "frames": idx, "size": [int(frames[0].shape[1]), int(Hp)], "y0": int(y0),
+           "pixels": pix}                                       # a replaced video under the same name is measured again
     cp = os.path.join(work, "lens_auto.json") if work else None
     if cp and os.path.exists(cp):
         try:
