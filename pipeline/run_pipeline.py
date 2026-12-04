@@ -205,6 +205,41 @@ def alignment_warnings(alignment):
                        "%.0f" % med if med is not None else "-", r.get("missing_frames", 0)))
     return out
 
+def camera_travel_of(sf, spose, cam, y0, camj, work, tag, c, log):
+    """the camera's travel in the shot (camera_travel.py, MoGe units) or None; a travel with its own zoom replaces
+    the tracked zoom (a dolly read as a zoom).  Never stops a clip."""
+    if c.get("camera_travel", True) is False or c.get("metric_scene", True) is False:
+        return None
+    try:
+        import camera_travel, metric_scene
+        bundle = None
+        mp = os.path.join(c.get("_marks_dir", ""), "sam3_masks.npz")
+        if os.path.isfile(mp):
+            from sam3_tracking import read_masks
+            bundle = read_masks(mp)
+
+        def masks(i, w, h):
+            m = metric_scene.person_mask(spose, i, (h, w), y0, (cam.W, cam.H))
+            if bundle is not None:
+                from sam3_tracking import union_at
+                m = m | union_at(bundle, c.get("_shot_start", 0) + i, w, h)
+            return m
+        t0 = time.time()
+        travel = camera_travel.solve(sf, cam, y0, camj["R"], camj.get("zoom"), masks, work, tag, c, log)
+        if travel and travel["how"] != "still" and travel.get("zoom"):
+            camj["zoom"] = travel["zoom"]
+            z = np.asarray(travel["zoom"], float)
+            camj["warnings"] = [w for w in camj.get("warnings", []) if not w.startswith(("camera ZOOMS", "camera seems to MOVE"))]
+            if z.max() / z.min() > 1.03:
+                camj["warnings"].append("camera ZOOMS while it travels (focal x%.2f over the shot)" % (z[-1] / z[0]))
+        if travel:
+            log("    camera travel %.1fs" % (time.time() - t0))
+        return travel
+    except Exception as e:
+        log("    camera travel not measured (%s): the camera only turns" % str(e)[-200:])
+        return None
+
+
 @profile_clip
 @gpu_lease.job
 def run_clip(video, c, args):
@@ -309,6 +344,7 @@ def run_clip(video, c, args):
                         camj["zoom"] = [float(v) * k0 for v in z]
                         log("    zoom x%.2f over the shot: the first frame's lens is %.1f mm (%.1f -> %.1f mm)" % (
                             z[-1] / z[0], c["lens_mm"] * k0, c["lens_mm"] * k0 * z[0], c["lens_mm"] * k0 * z[-1]))
+        travel = camera_travel_of(sf, spose, cam, y0, camj, work, tag, c, log)   # dolly / tracking / handheld walk
         observation = None
         if c.get("metric_scene", True):
             try:
@@ -338,13 +374,24 @@ def run_clip(video, c, args):
             if body_summary and body_summary['calibrated']:
                 observation['scale'] = body_summary['meters_per_unit']
                 observation['scale_source'] = 'SAM 3D Body visible mesh surfaces'
+            if travel and travel["how"] != "still":            # MoGe units -> metres
+                camj["travel_cam0"] = (np.asarray(travel["travel"]) * float(observation.get("scale", 1.0))).tolist()
+            if body_summary and body_summary['calibrated']:
                 measured_height = metric_scene.camera_height(observation,camj,u)
                 if measured_height is not None:
                     hc = measured_height; ginfo['camera_height'] = hc
                     ginfo['height_source'] = 'body-scaled Mask2Former ground'
+        if travel and travel["how"] != "still" and not camj.get("travel_cam0"):    # no metric scale: MoGe's own metres
+            camj["travel_cam0"] = travel["travel"]
         world = World(cam, camj["R"], u, hc, zoom=camj.get("zoom"), yaw=camj.get("world_yaw", 0.))
         if camj.get("travel_cam0"):
             world.T = np.asarray(camj["travel_cam0"]) @ world.M
+            span = float(np.max(np.linalg.norm(world.T - world.T[0], axis=1)))
+            ginfo["camera_travel"] = {k: travel[k] for k in ("how", "error_still_px", "error_travel_px") if k in travel}
+            ginfo["camera_travel"]["span_m"] = round(span, 3)
+            log("    the camera travels %.2f m in the shot (%s)" % (span, travel["how"]))
+        elif travel:
+            ginfo["camera_travel"] = {k: travel[k] for k in ("how", "error_still_px", "error_travel_px") if k in travel}
         log("  ground: %s" % json.dumps(ginfo))
         log("  people ...")
         tp0 = time.time()

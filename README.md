@@ -61,6 +61,12 @@ Exit code 0 = done (or skipped: the zip exists and `--force` was not given), 1 =
      `"real_people_filter": false` keeps every track;
    - camera: dense flow tracking with Depth Anything V2 Small depth cues, steadying, level roll, and the per-frame
      zoom, folded with the measured lens (`camera_estimate.py`);
+   - camera travel (dolly, tracking, crane, handheld walk; `camera_travel.py`): MoGe depth every 8 frames lifts the
+     background to 3D, and each frame's camera position is the one that puts it where the video shows it. A dolly
+     back is not read as a zoom out (a zoom is kept only when it fits the picture clearly better); a camera whose
+     travel does not fit the picture better than standing still stays put. The camera then moves through the world,
+     so the characters, floor and objects are seen from where the real camera was (`report.json` shot
+     "camera_travel"; `"camera_travel": false` switches it off);
    - metric scene: MoGe depth of 3 views (`metric_observe.py`, cached in `Work_auto\<clip>\metric_observation*.npz`)
      + Mask2Former's floor / wall / ceiling pixels on them (`metric_scene.py`) give gravity, the world yaw and the
      camera height;

@@ -48,6 +48,7 @@ DEFAULT_CFG = {
     "sam3d_stride": 2,
     "sam3d_surface_side": 160,
     "sam3d_timeout_min": 40,
+    "camera_travel": True,                  # the camera's travel (dolly, tracking, handheld) from MoGe depth
     "metric_scene": True,                   # shared MoGe geometry and gravity evidence
     "metric_max_views": 3,
     "metric_resolution": 384,

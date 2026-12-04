@@ -35,6 +35,7 @@ in [MODEL_FLOW.md](MODEL_FLOW.md).
 | `shots.py` | Hard-cut detection |
 | `lens_auto.py` | The clip's lens from the picture (MoGe-2) |
 | `camera_estimate.py` | Camera rotation, zoom, steadying, level roll, pitch and height from people and picture cues |
+| `camera_travel.py` | Where the camera travels in a shot (dolly, tracking, handheld) from MoGe depth on keyframes + dense flow; tells a dolly from a zoom |
 | `ground_solve.py` | The `World` camera/ground model (per-frame rotation, travel and zoom) |
 | `scene_depth.py` | Depth Anything V2 Small (camera depth cues) and the ground disc (`flat_set`) |
 | `get_model.py` | Downloads Depth Anything V2 Small (Setup.bat) |
